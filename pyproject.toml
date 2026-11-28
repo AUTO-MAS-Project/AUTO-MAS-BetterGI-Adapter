@@ -26,6 +26,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 bettergi_adapter = [
+    "auto_mas_icon.png",
     "py.typed",
     "resources/*.json",
     "resources/OneDragon/*.json",
