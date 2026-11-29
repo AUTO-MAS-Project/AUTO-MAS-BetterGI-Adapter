@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "reports": [
+    {
+      "configType": "BetterGIConfig",
+      "archivePrefix": "bettergi",
+      "installationPathField": "RootPath",
+      "recentInstallationFiles": [
+        {
+          "directory": "log",
+          "archiveDirectory": "log",
+          "prefix": "better-genshin-impact",
+          "extension": ".log",
+          "order": "modified",
+          "limit": 1
+        }
+      ],
+      "diagnosticDirectories": [
+        "bgi-account-switch"
+      ]
+    }
+  ]
+}
