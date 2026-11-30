@@ -17,7 +17,8 @@
       ],
       "diagnosticDirectories": [
         "bgi-account-switch"
-      ]
+      ],
+      "displayName": "BetterGI"
     }
   ]
 }
