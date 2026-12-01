@@ -1,5 +1,13 @@
 {
   "manifestVersion": 1,
-  "pages": { "user": { "web": { "entry": "user.html", "panelApi": 1 } } },
+  "pages": {
+    "user": {
+      "web": {
+        "entry": "user.js",
+        "panelApi": 2,
+        "styles": ["user.css"]
+      }
+    }
+  },
   "bindings": []
 }

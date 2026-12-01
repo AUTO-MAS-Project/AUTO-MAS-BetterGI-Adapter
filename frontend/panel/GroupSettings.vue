@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { ReloadOutlined } from '@ant-design/icons-vue'
+import { NoData } from '@auto-mas/ui'
 import type { Domain, Editor, Option, Value } from './bridge'
 import {
   AUTO_BOSS_CATALOG,
@@ -10,14 +12,15 @@ import {
 } from './groupSettingsSchema'
 import SettingInput from './SettingInput.vue'
 
-const { editor, group, instance, strategies, domains } = defineProps<{
+const props = defineProps<{
   editor: Editor
   group: string
   instance: string
   strategies: Option[]
   domains: Domain[]
 }>()
-const { get, post, t, disabled, revision, run, reloadContext } = editor
+const { get, post, t, disabled, revision, run, reloadContext } = props.editor
+
 const endpoints = {
   dragon: 'one-dragon/settings',
   globalDomain: 'global-domain/settings',
@@ -25,9 +28,19 @@ const endpoints = {
 }
 type Source = keyof typeof endpoints
 type Settings = Record<string, Value>
+
 const configName = 'MAS独立配置'
 const guide = '根据提升指南选择秘境'
-const sections = computed(() => BUILTIN_GROUP_SETTING_SECTIONS[group] ?? [])
+const sections = computed(() => BUILTIN_GROUP_SETTING_SECTIONS[props.group] ?? [])
+const activeKeys = ref<string[]>([])
+watch(
+  sections,
+  next => {
+    activeKeys.value = next.map(section => section.title)
+  },
+  { immediate: true }
+)
+
 const sources = computed<Source[]>(() => [
   ...new Set<Source>([
     'dragon',
@@ -42,7 +55,7 @@ let readVersion = 0
 async function load() {
   if (!sections.value.length) return
   const version = ++readVersion
-  const query = { configName, groupName: instance }
+  const query = { configName, groupName: props.instance }
   loading.value = true
   loadError.value = ''
   try {
@@ -59,7 +72,8 @@ async function load() {
     if (version === readVersion) loading.value = false
   }
 }
-watch([() => instance, revision], () => void load(), { immediate: true })
+
+watch([() => props.instance, revision], () => void load(), { immediate: true })
 
 function fieldValue(field: DragonSettingField) {
   const value = data.value[field.source ?? 'dragon']?.[field.key]
@@ -86,18 +100,19 @@ function sectionEnabled(section: DragonSettingSection) {
 
 const bossOptions = AUTO_BOSS_CATALOG.map(item => ({ value: item.name, label: item.label }))
 function options(field: DragonSettingField) {
-  if (field.type === 'strategy') return strategies
+  if (field.type === 'strategy') return props.strategies
   if (field.type === 'boss') return bossOptions
   return field.options
 }
 
 const domainOptions = computed(() => [
   { value: guide, label: t('bettergiDomainPickerGuide') },
-  ...domains.map(item => ({
+  ...props.domains.map(item => ({
     value: item.name,
     label: [item.name, item.region].filter(Boolean).join(' · '),
   })),
 ])
+
 const weeklyField = (
   key: string,
   label: string,
@@ -105,7 +120,8 @@ const weeklyField = (
 ): DragonSettingField => ({ key, label, type })
 const domainValue = (row: WeeklyDomainTableRow) => data.value.dragon?.[row.domainKey]
 const domainHit = (row: WeeklyDomainTableRow) =>
-  domains.find(item => item.name === domainValue(row))
+  props.domains.find(item => item.name === domainValue(row))
+
 function rewards(row: WeeklyDomainTableRow) {
   const items = domainHit(row)?.rewards
   return [
@@ -119,7 +135,7 @@ function rewards(row: WeeklyDomainTableRow) {
 
 function write(field: DragonSettingField, value: Value, related: Settings = {}) {
   const source = field.source ?? 'dragon'
-  const groupName = instance
+  const groupName = props.instance
   const fields = { [field.key]: value, ...related }
   void run(async () => {
     await post(endpoints[source], { configName, groupName, settings: fields })
@@ -130,108 +146,134 @@ function write(field: DragonSettingField, value: Value, related: Settings = {}) 
 </script>
 
 <template>
-  <section class="subsection">
-    <p v-if="!sections.length" class="hint">{{ t('bettergiGroupSettingsNone') }}</p>
-    <p v-else-if="loading" role="status">{{ t('loading') }}</p>
-    <div v-else-if="loadError">
-      <p class="field-error">{{ loadError }}</p>
-      <button type="button" @click="load">{{ t('reload') }}</button>
-    </div>
-    <fieldset v-else :disabled="disabled">
-      <details v-for="section in sections" :key="section.title" class="card" open>
-        <summary>{{ t(section.title) }}</summary>
-        <SettingInput
-          v-if="section.enableField"
-          :editor="editor"
-          :field="section.enableField"
-          :value="fieldValue(section.enableField)"
-          @change="write(section.enableField, $event)"
-        />
-        <div v-if="section.fields.length" class="grid">
-          <template v-for="field in section.fields" :key="field.id || field.key">
-            <SettingInput
-              v-if="!field.hideWhenDisabled || !locked(field)"
-              :editor="editor"
-              :field="field"
-              :value="fieldValue(field)"
-              :options="options(field)"
-              :disabled="locked(field) || !sectionEnabled(section)"
-              @change="write(field, $event)"
-            />
-          </template>
+  <div class="bgi-stack bgi-sub-card">
+    <NoData v-if="!sections.length" :description="t('bettergiGroupSettingsNone')" />
+    <a-spin v-else-if="loading" />
+    <a-alert v-else-if="loadError" type="error" show-icon :message="loadError">
+      <template #action>
+        <a-button size="small" @click="load">
+          <template #icon><ReloadOutlined /></template>
+          {{ t('reload') }}
+        </a-button>
+      </template>
+    </a-alert>
+    <a-collapse v-else v-model:activeKey="activeKeys" class="bgi-collapse">
+      <a-collapse-panel v-for="section in sections" :key="section.title" :header="t(section.title)">
+        <div class="bgi-stack">
+          <SettingInput
+            v-if="section.enableField"
+            :editor="editor"
+            :field="section.enableField"
+            :value="fieldValue(section.enableField)"
+            :disabled="disabled"
+            @change="write(section.enableField, $event)"
+          />
+
+          <a-row v-if="section.fields.length" :gutter="[16, 12]" align="middle">
+            <template v-for="field in section.fields" :key="field.id || field.key">
+              <a-col v-if="!field.hideWhenDisabled || !locked(field)" :xs="24" :md="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="field"
+                  :value="fieldValue(field)"
+                  :options="options(field)"
+                  :disabled="disabled || locked(field) || !sectionEnabled(section)"
+                  @change="write(field, $event)"
+                />
+              </a-col>
+            </template>
+          </a-row>
+
+          <a-card
+            v-for="row in section.weeklyRows"
+            :key="row.uid"
+            size="small"
+            :title="t(row.label)"
+          >
+            <a-row :gutter="[12, 12]" align="middle">
+              <a-col :xs="24" :sm="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="weeklyField(row.partyKey, 'bettergiColParty', 'text')"
+                  :value="data.dragon?.[row.partyKey]"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  @change="write(weeklyField(row.partyKey, '', 'text'), $event)"
+                />
+              </a-col>
+              <a-col :xs="24" :sm="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="weeklyField(row.strategyKey, 'bettergiColStrategy', 'strategy')"
+                  :value="data.dragon?.[row.strategyKey]"
+                  :options="strategies"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  @change="write(weeklyField(row.strategyKey, '', 'strategy'), $event)"
+                />
+              </a-col>
+              <a-col :xs="24" :sm="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="weeklyField(row.domainKey, 'bettergiColDomain', 'select')"
+                  :value="domainValue(row)"
+                  :options="domainOptions"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  @change="
+                    write(weeklyField(row.domainKey, '', 'select'), $event, {
+                      [row.rewardKey]: '0',
+                    })
+                  "
+                />
+              </a-col>
+              <a-col :xs="24" :sm="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="weeklyField(row.rewardKey, 'bettergiColReward', 'select')"
+                  :value="data.dragon?.[row.rewardKey] || '0'"
+                  :options="rewards(row)"
+                  :disabled="
+                    disabled ||
+                    !sectionEnabled(section) ||
+                    !domainValue(row) ||
+                    domainValue(row) === guide ||
+                    domainHit(row)?.category === 'BlessDomain'
+                  "
+                  @change="write(weeklyField(row.rewardKey, '', 'select'), $event)"
+                />
+              </a-col>
+              <a-col v-if="row.runKey" :xs="24">
+                <SettingInput
+                  :editor="editor"
+                  :field="weeklyField(row.runKey, 'bettergiColRun', 'bool')"
+                  :value="data.dragon?.[row.runKey] ?? true"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  @change="write(weeklyField(row.runKey, '', 'bool'), $event)"
+                />
+              </a-col>
+            </a-row>
+          </a-card>
+
+          <a-card
+            v-for="row in section.weeklyFieldRows ??
+            (section.dailyFieldRow ? [section.dailyFieldRow] : [])"
+            :key="row.uid"
+            size="small"
+            :title="t(row.label)"
+          >
+            <a-row :gutter="[12, 12]" align="middle">
+              <a-col v-for="field in row.fields" :key="field.key" :xs="24" :sm="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="field"
+                  :value="fieldValue(field)"
+                  :options="options(field)"
+                  :disabled="disabled || !sectionEnabled(section)"
+                  @change="write(field, $event)"
+                />
+              </a-col>
+            </a-row>
+          </a-card>
         </div>
-        <fieldset
-          v-for="row in section.weeklyRows"
-          :key="row.uid"
-          :disabled="!sectionEnabled(section)"
-          class="subsection"
-        >
-          <legend>{{ t(row.label) }}</legend>
-          <div class="grid">
-            <SettingInput
-              :editor="editor"
-              :field="weeklyField(row.partyKey, 'bettergiColParty', 'text')"
-              :value="data.dragon?.[row.partyKey]"
-              @change="write(weeklyField(row.partyKey, '', 'text'), $event)"
-            />
-            <SettingInput
-              :editor="editor"
-              :field="weeklyField(row.strategyKey, 'bettergiColStrategy', 'strategy')"
-              :value="data.dragon?.[row.strategyKey]"
-              :options="strategies"
-              @change="write(weeklyField(row.strategyKey, '', 'strategy'), $event)"
-            />
-            <SettingInput
-              :editor="editor"
-              :field="weeklyField(row.domainKey, 'bettergiColDomain', 'select')"
-              :value="domainValue(row)"
-              :options="domainOptions"
-              @change="
-                write(weeklyField(row.domainKey, '', 'select'), $event, { [row.rewardKey]: '0' })
-              "
-            />
-            <SettingInput
-              :editor="editor"
-              :field="weeklyField(row.rewardKey, 'bettergiColReward', 'select')"
-              :value="data.dragon?.[row.rewardKey] || '0'"
-              :options="rewards(row)"
-              :disabled="
-                !domainValue(row) ||
-                domainValue(row) === guide ||
-                domainHit(row)?.category === 'BlessDomain'
-              "
-              @change="write(weeklyField(row.rewardKey, '', 'select'), $event)"
-            />
-            <SettingInput
-              v-if="row.runKey"
-              :editor="editor"
-              :field="weeklyField(row.runKey, 'bettergiColRun', 'bool')"
-              :value="data.dragon?.[row.runKey] ?? true"
-              @change="write(weeklyField(row.runKey, '', 'bool'), $event)"
-            />
-          </div>
-        </fieldset>
-        <fieldset
-          v-for="row in section.weeklyFieldRows ??
-          (section.dailyFieldRow ? [section.dailyFieldRow] : [])"
-          :key="row.uid"
-          :disabled="!sectionEnabled(section)"
-          class="subsection"
-        >
-          <legend>{{ t(row.label) }}</legend>
-          <div class="grid">
-            <SettingInput
-              v-for="field in row.fields"
-              :key="field.key"
-              :editor="editor"
-              :field="field"
-              :value="fieldValue(field)"
-              :options="options(field)"
-              @change="write(field, $event)"
-            />
-          </div>
-        </fieldset>
-      </details>
-    </fieldset>
-  </section>
+      </a-collapse-panel>
+    </a-collapse>
+  </div>
 </template>

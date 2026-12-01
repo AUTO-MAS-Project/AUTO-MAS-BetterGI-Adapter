@@ -1,5 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  DeleteOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+} from '@ant-design/icons-vue'
+import { NoData } from '@auto-mas/ui'
 import { RequestError, type Editor, type Option, type Value } from './bridge'
 import { move, type Entry, type Kind } from './queue'
 import SettingInput from './SettingInput.vue'
@@ -22,38 +31,48 @@ type LayoutItem = {
     string | { label?: string; name?: string; text?: string; key?: string; value?: string }
   >
 }
-const { editor, row, name, catalogs } = defineProps<{
+
+const props = defineProps<{
   editor: Editor
   row: Entry
   name: string
   catalogs: Source[]
 }>()
-const { t, get, post, run, disabled, revision, report } = editor
+const { t, get, post, run, disabled, revision, report } = props.editor
+
 const group = ref<Group>()
 const loadError = ref('')
 const kind = ref<Kind>('js')
-const pick = ref('')
+const pick = ref<string>()
 const index = ref<number>()
 const items = ref<LayoutItem[]>([])
 const readme = ref('')
 const values = ref<Record<string, Value>>({})
+
 const projects = computed(() => group.value?.projects ?? [])
 const sources = computed(() =>
-  catalogs.filter(source => ['js', 'pathing', 'keymouse'].includes(source.kind))
+  props.catalogs.filter(source => ['js', 'pathing', 'keymouse'].includes(source.kind))
 )
+const sourceOptions = computed(() =>
+  sources.value.map(source => ({ value: source.kind, label: t(source.label) }))
+)
+const projectOptions = computed(
+  () => sources.value.find(source => source.kind === kind.value)?.options ?? []
+)
+
 let readVersion = 0
 let editVersion = 0
 
-function makeProject(kind: Kind, value: string): Project {
+function makeProject(sourceKind: Kind, value: string): Project {
   const parts = value.split('/')
   const file = parts.pop()
-  const label = catalogs
-    .find(source => source.kind === kind)
+  const label = props.catalogs
+    .find(source => source.kind === sourceKind)
     ?.options.find(item => item.value === value)?.label
   return {
-    type: kind === 'js' ? 'Javascript' : kind === 'keymouse' ? 'KeyMouse' : 'Pathing',
-    name: kind === 'pathing' ? file + '.json' : (label ?? value),
-    folderName: kind === 'pathing' ? parts.join('/') : value,
+    type: sourceKind === 'js' ? 'Javascript' : sourceKind === 'keymouse' ? 'KeyMouse' : 'Pathing',
+    name: sourceKind === 'pathing' ? file + '.json' : (label ?? value),
+    folderName: sourceKind === 'pathing' ? parts.join('/') : value,
     status: 'Enabled',
     schedule: 'Daily',
     runNum: 1,
@@ -67,14 +86,14 @@ async function load() {
   index.value = undefined
   editVersion++
   try {
-    const result = await get<{ data: Group }>('script-group/detail', { name })
+    const result = await get<{ data: Group }>('script-group/detail', { name: props.name })
     if (version === readVersion) group.value = result.data
   } catch (cause) {
     if (version !== readVersion) return
-    if (cause instanceof RequestError && cause.code === 404 && row.kind !== 'scriptgroup') {
+    if (cause instanceof RequestError && cause.code === 404 && props.row.kind !== 'scriptgroup') {
       group.value = {
-        projects: ['js', 'pathing', 'keymouse'].includes(row.kind)
-          ? [makeProject(row.kind, row.name)]
+        projects: ['js', 'pathing', 'keymouse'].includes(props.row.kind)
+          ? [makeProject(props.row.kind, props.row.name)]
           : [],
       }
     } else {
@@ -82,8 +101,9 @@ async function load() {
     }
   }
 }
+
 watch(
-  () => name,
+  () => props.name,
   () => void load(),
   { immediate: true }
 )
@@ -94,9 +114,9 @@ watch(revision, () => {
 async function persist(next: Project[]) {
   const updated = {
     ...group.value,
-    projects: next.map((item, index) => ({ ...item, index: index + 1 })),
+    projects: next.map((item, idx) => ({ ...item, index: idx + 1 })),
   }
-  await post('script-group/save', { name, data: updated })
+  await post('script-group/save', { name: props.name, data: updated })
   group.value = updated
   index.value = undefined
   editVersion++
@@ -133,23 +153,23 @@ function choices(item: LayoutItem): Option[] {
 }
 
 function field(item: LayoutItem): DragonSettingField {
-  const kind = item.type?.toLowerCase() ?? ''
+  const itemKind = item.type?.toLowerCase() ?? ''
   let type: DragonSettingField['type'] = 'text'
   if (
     ['multi-checkbox', 'multicheckbox', 'multi_select', 'multi-select', 'multiselect'].includes(
-      kind
+      itemKind
     ) ||
     Array.isArray(item.default)
   )
     type = 'multi'
   else if (
-    ['checkbox', 'switch', 'bool', 'boolean', 'toggle'].includes(kind) ||
+    ['checkbox', 'switch', 'bool', 'boolean', 'toggle'].includes(itemKind) ||
     typeof item.default === 'boolean'
   )
     type = 'bool'
   else if (
     item.options?.length ||
-    ['select', 'dropdown', 'combo', 'combobox', 'radio'].includes(kind)
+    ['select', 'dropdown', 'combo', 'combobox', 'radio'].includes(itemKind)
   )
     type = 'select'
   return {
@@ -167,6 +187,13 @@ function fieldValue(item: LayoutItem) {
     : value
 }
 
+function addProject() {
+  if (!pick.value) return
+  const nextPick = pick.value
+  pick.value = undefined
+  void run(() => persist([...projects.value, makeProject(kind.value, nextPick)]))
+}
+
 function submit() {
   const at = index.value
   if (at === undefined) return
@@ -181,118 +208,153 @@ function submit() {
 </script>
 
 <template>
-  <section class="subsection">
-    <h3>{{ t('bettergiProjectConfigTab') }}</h3>
+  <div class="bgi-stack bgi-sub-card">
+    <a-divider orientation="left">{{ t('bettergiProjectConfigTab') }}</a-divider>
+
     <template v-if="loadError">
-      <p class="field-error">{{ loadError }}</p>
-      <button type="button" @click="load">{{ t('reload') }}</button>
+      <a-alert type="error" show-icon :message="loadError">
+        <template #action>
+          <a-button size="small" @click="load">
+            <template #icon><ReloadOutlined /></template>
+            {{ t('reload') }}
+          </a-button>
+        </template>
+      </a-alert>
     </template>
-    <p v-else-if="!group" role="status">{{ t('loading') }}</p>
-    <fieldset v-else :disabled="disabled">
-      <div class="row">
-        <label>
-          {{ t('source') }}
-          <select v-model="kind" @change="pick = ''">
-            <option v-for="source in sources" :key="source.kind" :value="source.kind">
-              {{ t(source.label) }}
-            </option>
-          </select>
-        </label>
-        <label>
-          {{ t('project') }}
-          <select v-model="pick">
-            <option value="">{{ t('choose') }}</option>
-            <option
-              v-for="item in sources.find(source => source.kind === kind)?.options"
-              :key="item.value"
-              :value="item.value"
+    <a-spin v-else-if="!group" />
+    <div v-else class="bgi-stack">
+      <a-row :gutter="[12, 12]" align="bottom">
+        <a-col :xs="24" :sm="8">
+          <a-form-item :label="t('source')">
+            <a-select
+              v-model:value="kind"
+              size="large"
+              :options="sourceOptions"
+              :disabled="disabled"
+              @change="pick = undefined"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="11">
+          <a-form-item :label="t('project')">
+            <a-select
+              v-model:value="pick"
+              size="large"
+              show-search
+              allow-clear
+              option-filter-prop="label"
+              :placeholder="t('choose')"
+              :options="projectOptions"
+              :disabled="disabled"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="5">
+          <a-form-item label=" ">
+            <a-button
+              type="primary"
+              size="large"
+              block
+              :disabled="disabled || !pick"
+              @click="addProject"
             >
-              {{ item.label }}
-            </option>
-          </select>
-        </label>
-        <button
-          type="button"
-          :disabled="!pick"
-          @click="run(() => persist([...projects, makeProject(kind, pick)]))"
+              <template #icon><PlusOutlined /></template>
+              {{ t('add') }}
+            </a-button>
+          </a-form-item>
+        </a-col>
+      </a-row>
+
+      <NoData v-if="!projects.length" :description="t('bettergiProjectEmpty')" />
+      <div v-else class="bgi-queue-panel">
+        <div
+          v-for="(project, at) in projects"
+          :key="at"
+          class="bgi-queue-row"
+          :class="{
+            'bgi-queue-row--selected': index === at,
+            'bgi-queue-row--disabled': project.status === 'Disabled',
+          }"
         >
-          {{ t('add') }}
-        </button>
-      </div>
-      <p v-if="!projects.length" class="hint">{{ t('bettergiProjectEmpty') }}</p>
-      <ol class="queue">
-        <li v-for="(project, at) in projects" :key="at">
-          <input
-            type="checkbox"
+          <a-checkbox
             :checked="project.status !== 'Disabled'"
-            :aria-label="project.name"
+            :disabled="disabled"
             @change="
-              run(() =>
-                persist(
-                  projects.map((item, i) =>
-                    i === at
-                      ? {
-                          ...item,
-                          status: ($event.target as HTMLInputElement).checked
-                            ? 'Enabled'
-                            : 'Disabled',
-                        }
-                      : item
+              (e: { target: { checked: boolean } }) =>
+                run(() =>
+                  persist(
+                    projects.map((item, i) =>
+                      i === at
+                        ? { ...item, status: e.target.checked ? 'Enabled' : 'Disabled' }
+                        : item
+                    )
                   )
                 )
-              )
             "
           />
-          <button type="button" :aria-pressed="index === at" @click="edit(at)">
+          <button type="button" class="bgi-queue-title" @click="edit(at)">
             {{ project.name }}
           </button>
-          <div class="row">
-            <button
-              type="button"
-              :disabled="at === 0"
-              :aria-label="t('up')"
+          <a-space size="small">
+            <a-button
+              size="small"
+              :disabled="disabled || at === 0"
               @click="run(() => persist(move(projects, at, at - 1)))"
             >
-              ↑
-            </button>
-            <button
-              type="button"
-              :disabled="at === projects.length - 1"
-              :aria-label="t('down')"
+              <template #icon><ArrowUpOutlined /></template>
+            </a-button>
+            <a-button
+              size="small"
+              :disabled="disabled || at === projects.length - 1"
               @click="run(() => persist(move(projects, at, at + 1)))"
             >
-              ↓
-            </button>
-            <button type="button" @click="run(() => persist(projects.filter((_, i) => i !== at)))">
-              {{ t('remove') }}
-            </button>
-          </div>
-        </li>
-      </ol>
-      <div v-if="index !== undefined" class="subsection">
-        <h4>{{ projects[index]?.name }}</h4>
-        <template v-for="(item, at) in items" :key="item.name ?? at">
-          <h4 v-if="['separator', 'section', 'divider'].includes(item.type ?? '')">
-            {{ item.label }}
-          </h4>
-          <SettingInput
-            v-else-if="item.name"
-            :editor="editor"
-            :field="field(item)"
-            :value="fieldValue(item)"
-            @change="values[item.name] = $event"
-          />
-        </template>
-        <p v-if="!items.length" class="hint">{{ t('bettergiProjectNoSettingsFile') }}</p>
-        <details v-if="readme">
-          <summary>{{ t('bettergiProjectReadmeTab') }}</summary>
-          <pre>{{ readme }}</pre>
-        </details>
-        <div class="actions">
-          <button v-if="items.length" type="button" @click="submit">{{ t('save') }}</button>
-          <button type="button" @click="index = undefined">{{ t('cancel') }}</button>
+              <template #icon><ArrowDownOutlined /></template>
+            </a-button>
+            <a-button
+              size="small"
+              danger
+              :disabled="disabled"
+              @click="run(() => persist(projects.filter((_, i) => i !== at)))"
+            >
+              <template #icon><DeleteOutlined /></template>
+            </a-button>
+          </a-space>
         </div>
       </div>
-    </fieldset>
-  </section>
+
+      <a-card v-if="index !== undefined" size="small" :title="projects[index]?.name">
+        <div class="bgi-stack">
+          <template v-for="(item, at) in items" :key="item.name ?? at">
+            <a-divider
+              v-if="['separator', 'section', 'divider'].includes(item.type ?? '')"
+              orientation="left"
+            >
+              {{ item.label }}
+            </a-divider>
+            <SettingInput
+              v-else-if="item.name"
+              :editor="editor"
+              :field="field(item)"
+              :value="fieldValue(item)"
+              :disabled="disabled"
+              @change="values[item.name] = $event"
+            />
+          </template>
+          <NoData v-if="!items.length" :description="t('bettergiProjectNoSettingsFile')" />
+          <a-collapse v-if="readme" class="bgi-collapse">
+            <a-collapse-panel key="readme" :header="t('bettergiProjectReadmeTab')">
+              <pre class="bgi-log-pre">{{ readme }}</pre>
+            </a-collapse-panel>
+          </a-collapse>
+          <a-space>
+            <a-button v-if="items.length" type="primary" :disabled="disabled" @click="submit">
+              <template #icon><SaveOutlined /></template>
+              {{ t('save') }}
+            </a-button>
+            <a-button @click="index = undefined">{{ t('cancel') }}</a-button>
+          </a-space>
+        </div>
+      </a-card>
+    </div>
+  </div>
 </template>

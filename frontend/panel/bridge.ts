@@ -1,12 +1,17 @@
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, type ComputedRef } from 'vue'
+import locale from '../../src/bettergi_adapter/i18n/zh-CN.json'
 
 export type Value = string | boolean | number | null | Value[] | { [key: string]: Value }
-type Config = Record<string, Record<string, Value>>
-type Change = { group: string; field: string; value: Value }
-type Target = { kind: 'user'; scriptId: string; userId: string }
-type State = { locale: string; i18nRevision: number; locked: boolean; busy: boolean }
-type Snapshot = { config: Config }
-type EditorContext = {
+export type Config = Record<string, Record<string, Value>>
+export type Change = { group: string; field: string; value: Value }
+export type Target = {
+  kind: 'script' | 'setup' | 'user' | 'plan' | 'settings' | 'notification' | 'tools'
+  scriptId: string | null
+  userId: string | null
+  planId: string | null
+  configUid: string
+}
+export type EditorContext = {
   base: 'native' | 'shared' | 'independent'
   rootConfigured: boolean
   gamePath: string
@@ -18,23 +23,44 @@ type Reply<T> = {
   data: T & { code?: number; message?: string; detail?: string }
 }
 
-declare function connectPanel(): {
-  getContext(): Promise<State & Snapshot & { target: Target }>
-  translate(keys: string[]): Promise<{ locale: string; messages: Record<string, string> }>
-  request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Reply<T>>
-  saveConfig(changes: Change[], phase: 'commit'): Promise<{ ok: boolean; message?: string }>
-  onStateChange(callback: (state: State) => void): void
-  onConfigReloaded(callback: (snapshot: Snapshot) => void): void
+export interface HostPluginPanelContext {
+  readonly target: Target
+  readonly surface: Target['kind']
+  readonly locale: ComputedRef<string>
+  readonly locked: ComputedRef<boolean>
+  readonly busy: ComputedRef<boolean>
+  readonly values: ComputedRef<Config>
+  readonly fieldErrors: ComputedRef<Record<string, string>>
+  readonly configRevision: ComputedRef<number>
+  t: (key: string, params?: Record<string, unknown>) => string
+  request: (method: string, path: string, body?: unknown) => Promise<Reply<unknown>>
+  saveConfig: (
+    changes: Change[],
+    phase?: 'draft' | 'commit'
+  ) => Promise<{ ok: boolean; code?: string; message?: string }>
+  runAction: (
+    group: string,
+    field: string,
+    value?: unknown
+  ) => Promise<'success' | 'cancelled' | 'error'>
+  pickPath: (options: {
+    mode: 'file' | 'folder'
+    title?: string
+    defaultPath?: string
+    filters?: Array<{ name: string; extensions: string[] }>
+  }) => Promise<{ cancelled?: boolean; path?: string | null; ok?: boolean; code?: string }>
+  confirm: (options: {
+    title?: string
+    message: string
+    confirmText?: string
+    cancelText?: string
+    danger?: boolean
+  }) => Promise<{ confirmed: boolean }>
+  notify: (severity: 'info' | 'success' | 'warning' | 'error', message: string) => void
+  onConfigReloaded: (listener: (revision: number) => void) => () => void
 }
 
-const locale = import.meta.glob('../../src/bettergi_adapter/i18n/zh-CN.json', {
-  eager: true,
-  import: 'default',
-}) as Record<string, Record<string, string>>
-const namespace = 'plugins.bettergi_adapter.'
-const labels = Object.keys(Object.values(locale)[0]).flatMap(key =>
-  key.startsWith(namespace + 'panel.') ? [key.slice(namespace.length)] : []
-)
+const prefix = 'plugins.bettergi_adapter.'
 
 export class RequestError extends Error {
   constructor(
@@ -45,51 +71,53 @@ export class RequestError extends Error {
   }
 }
 
-export function usePanel() {
-  const panel = connectPanel()
-  const config = shallowRef<Config>({})
-  const state = shallowRef<State>()
-  const target = shallowRef<Target>()
+export function usePanel(host: HostPluginPanelContext) {
+  const optimistic = shallowRef<Config>({})
   const context = shallowRef<EditorContext>()
-  const messages = shallowRef<Record<string, string>>({})
   const error = ref('')
   const saving = ref(false)
   const revision = ref(0)
-  const disabled = computed(
-    () => !state.value || state.value.locked || state.value.busy || saving.value
-  )
-  let translationVersion = 0
+
+  const localeCode = computed(() => host.locale.value)
+  const target = computed(() => host.target)
+  const disabled = computed(() => host.locked.value || host.busy.value || saving.value)
+  const config = computed<Config>(() => {
+    const base = host.values.value ?? {}
+    const overrides = optimistic.value
+    const keys = Object.keys(overrides)
+    if (!keys.length) return base
+    const merged: Config = { ...base }
+    for (const group of keys) {
+      merged[group] = { ...merged[group], ...overrides[group] }
+    }
+    return merged
+  })
+
   let contextVersion = 0
 
-  function t(key: string, params: Record<string, string> = {}) {
-    return (
-      messages.value['panel.editor.' + key] ??
-      messages.value['panel.editor.setting.' + key] ??
+  function t(key: string, params: Record<string, string | number> = {}) {
+    void localeCode.value
+    const hasParams = Object.keys(params).length > 0
+    for (const full of [`panel.editor.${key}`, `panel.editor.setting.${key}`]) {
+      const translated = host.t(full, hasParams ? params : undefined)
+      if (translated && translated !== full) return translated
+    }
+    const messages = locale as Record<string, string>
+    const fallback =
+      messages[`${prefix}panel.editor.${key}`] ??
+      messages[`${prefix}panel.editor.setting.${key}`] ??
       key
-    ).replace(/\{(\w+)\}/g, (token, name: string) => params[name] ?? token)
+    return fallback.replace(/\{(\w+)\}/g, (token, name: string) => String(params[name] ?? token))
   }
 
   function report(cause: unknown) {
-    error.value = cause instanceof Error ? cause.message : String(cause)
-  }
-
-  async function applyState(next: State) {
-    const previous = state.value
-    state.value = next
-    if (previous?.i18nRevision === next.i18nRevision && previous.locale === next.locale) return
-    const version = ++translationVersion
-    const responses = []
-    for (let offset = 0; offset < labels.length; offset += 512) {
-      responses.push(await panel.translate(labels.slice(offset, offset + 512)))
-    }
-    if (version === translationVersion) {
-      document.documentElement.lang = next.locale
-      messages.value = Object.assign({}, ...responses.map(result => result.messages))
-    }
+    const message = cause instanceof Error ? cause.message : String(cause)
+    error.value = message
+    host.notify('error', message)
   }
 
   async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-    const { ok, status, data } = await panel.request<T>(method, path, body)
+    const { ok, status, data } = (await host.request(method, path, body)) as Reply<T>
     if (!ok || (data?.code !== undefined && data.code !== 200)) {
       throw new RequestError(
         data?.code ?? status,
@@ -100,8 +128,7 @@ export function usePanel() {
   }
 
   function ids() {
-    const { scriptId, userId } = target.value!
-    return { scriptId, userId }
+    return { scriptId: host.target.scriptId!, userId: host.target.userId! }
   }
 
   function editorPath(suffix = '') {
@@ -123,18 +150,12 @@ export function usePanel() {
     if (version === contextVersion) context.value = result
   }
 
-  async function initialize() {
-    const snapshot = await panel.getContext()
-    target.value = snapshot.target
-    config.value = snapshot.config
-    panel.onStateChange(next => void applyState(next).catch(report))
-    panel.onConfigReloaded(next => {
-      config.value = next.config
-      revision.value++
-      void reloadContext().catch(report)
-    })
-    await Promise.all([applyState(snapshot), reloadContext()])
-  }
+  const offReload = host.onConfigReloaded(() => {
+    optimistic.value = {}
+    revision.value++
+    void reloadContext().catch(report)
+  })
+  onScopeDispose(offReload)
 
   async function run(operation: () => Promise<void>) {
     if (saving.value) return
@@ -151,21 +172,26 @@ export function usePanel() {
 
   async function save(group: string, fields: Record<string, Value>) {
     const changes = Object.entries(fields).map(([field, value]) => ({ group, field, value }))
-    const result = await panel.saveConfig(changes, 'commit')
-    if (!result.ok) throw new Error(result.message)
-    config.value = { ...config.value, [group]: { ...config.value[group], ...fields } }
+    const result = await host.saveConfig(changes, 'commit')
+    if (!result.ok) throw new Error(result.message || '保存失败')
+    optimistic.value = {
+      ...optimistic.value,
+      [group]: { ...optimistic.value[group], ...fields },
+    }
   }
 
   return {
+    host,
     config,
     context,
+    locale: localeCode,
+    target,
     revision,
-    state,
     disabled,
+    saving,
     error,
     t,
     report,
-    initialize,
     request,
     editorPath,
     ids,
@@ -174,6 +200,9 @@ export function usePanel() {
     reloadContext,
     run,
     save,
+    confirm: host.confirm,
+    pickPath: host.pickPath,
+    notify: host.notify,
   }
 }
 

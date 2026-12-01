@@ -1,90 +1,155 @@
-#app {
-  display: grid;
+.bgi-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bgi-panel .ant-form-item {
+  margin-bottom: 16px;
+}
+
+/* 对齐 v5.10.0-beta.1：避免 SectionCard 默认 12px 压扁 large 控件与多选标签 */
+.bgi-panel :is(.ant-select-lg, .ant-input-lg, .ant-input-number-lg, .ant-btn-lg) {
+  font-size: 14px;
+}
+
+.bgi-panel .ant-input-number-lg {
+  border-radius: 8px;
+}
+
+.bgi-stack {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  min-width: 0;
 }
 
-button {
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--mas-border, GrayText);
-  border-radius: var(--mas-radius, 6px);
-  color: inherit;
-  background: var(--mas-bg-elevated, Canvas);
-  font: inherit;
-  cursor: pointer;
+.bgi-number-full {
+  width: 100%;
 }
 
-button:disabled {
+.bgi-form-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bgi-help-icon {
+  color: var(--ant-color-text-tertiary);
+  font-size: 14px;
+}
+
+.bgi-queue-panel,
+.bgi-detail-panel {
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-bg-container);
+}
+
+.bgi-queue-panel {
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.bgi-detail-panel {
+  padding: 16px;
+}
+
+.bgi-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  transition: background-color 0.15s ease;
+}
+
+.bgi-queue-row:last-child {
+  border-bottom: none;
+}
+
+.bgi-queue-row--selected {
+  background: var(--ant-color-primary-bg);
+}
+
+.bgi-queue-row--disabled .bgi-queue-title {
   opacity: 0.55;
-  cursor: default;
 }
 
-button[aria-pressed='true'] {
-  border-color: var(--mas-primary, Highlight);
-  color: var(--mas-primary, Highlight);
+.bgi-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ant-color-text-tertiary);
+  cursor: grab;
+  padding: 2px;
 }
 
-.row,
-.actions {
+.bgi-queue-title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  color: var(--ant-color-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgi-queue-row--selected .bgi-queue-title {
+  color: var(--ant-color-primary);
+  font-weight: 600;
+}
+
+.bgi-detail-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  margin-bottom: 12px;
 }
 
-.row > label {
-  flex: 1;
-  min-width: 120px;
-}
-
-.actions {
-  margin-block: 8px;
-}
-
-.card + .card,
-.subsection {
-  margin-block-start: 12px;
-}
-
-.queue {
-  list-style: none;
-  padding: 0;
+.bgi-detail-title {
   margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ant-color-text);
 }
 
-.queue li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding-block: 4px;
-  border-block-end: 1px solid var(--mas-border, GrayText);
-}
-
-.queue li > button {
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-label select,
-label input:not([type='checkbox']) {
-  margin-block-start: 4px;
-}
-
-pre {
-  max-height: 22rem;
+.bgi-log-pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 20rem;
   overflow: auto;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+  font-size: 12px;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-h3,
-h4,
-p {
-  margin: 0 0 8px;
+.bgi-collapse {
+  background: transparent;
 }
 
-h3 {
-  font-size: 16px;
+.bgi-collapse .ant-collapse-header {
+  align-items: center !important;
+  font-weight: 600;
+}
+
+.bgi-sub-card {
+  margin-top: 12px;
+}
+
+.bgi-condition-row {
+  padding: 10px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
 }

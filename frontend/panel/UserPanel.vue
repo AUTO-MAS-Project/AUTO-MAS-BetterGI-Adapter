@@ -1,17 +1,44 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ReloadOutlined } from '@ant-design/icons-vue'
+import { SectionCard } from '@auto-mas/ui'
 import GameClient from './GameClient.vue'
 import DragonQueue from './DragonQueue.vue'
 import TeamSettings from './TeamSettings.vue'
-import { usePanel, type Option, type Domain } from './bridge'
+import { usePanel, type Domain, type HostPluginPanelContext, type Option } from './bridge'
 
-const editor = usePanel()
-const { config, context, disabled, error, t, get, report, run, save } = editor
+const props = defineProps<{ panel: HostPluginPanelContext }>()
+const editor = usePanel(props.panel)
+const { config, context, disabled, error, t, get, report, run, save, reloadContext } = editor
+
 const ready = ref(false)
 const strategies = ref<Option[]>([])
 const nativeConfigs = ref<Option[]>([])
 const domains = ref<Domain[]>([])
 const assetErrors = ref<string[]>([])
+const dailyRewardPartyDraft = ref(String(config.value.OneDragon?.DailyRewardPartyName ?? ''))
+
+watch(
+  () => config.value.OneDragon?.DailyRewardPartyName,
+  next => {
+    dailyRewardPartyDraft.value = String(next ?? '')
+  }
+)
+
+const nativeConfigValue = computed(() => String(config.value.Task?.OneDragonConfigName || '默认配置'))
+const nativeConfigOptions = computed(() => {
+  const current = nativeConfigValue.value
+  const list: Option[] = [
+    {
+      value: current,
+      label: String(config.value.Task?.OneDragonConfigName || t('defaultValue')),
+    },
+  ]
+  for (const item of nativeConfigs.value) {
+    if (item.value !== current) list.push(item)
+  }
+  return list
+})
 
 async function loadOptions() {
   assetErrors.value = []
@@ -38,68 +65,104 @@ async function loadOptions() {
 
 onMounted(async () => {
   try {
-    await editor.initialize()
+    await reloadContext()
     ready.value = true
     await loadOptions()
   } catch (cause) {
     report(cause)
   }
 })
+
 watch([() => context.value?.base, () => context.value?.rootConfigured], () => {
   if (ready.value) void loadOptions()
 })
 
-function change(group: string, field: string, event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  void run(() => save(group, { [field]: value }))
+function commitDailyRewardParty() {
+  const current = String(config.value.OneDragon?.DailyRewardPartyName ?? '')
+  if (dailyRewardPartyDraft.value !== current) {
+    void run(() => save('OneDragon', { DailyRewardPartyName: dailyRewardPartyDraft.value }))
+  }
 }
 </script>
 
 <template>
-  <p id="status" role="status" :data-error="error ? '' : undefined">{{ error }}</p>
-  <p v-if="!ready && !error" role="status">{{ t('loading') }}</p>
-  <template v-if="ready && context">
-    <GameClient :editor="editor" />
-    <p v-if="!context.rootConfigured" class="hint">{{ t('pickScriptRootDirectory') }}</p>
-    <p v-for="(message, index) in assetErrors" :key="index" class="field-error">{{ message }}</p>
-    <button v-if="assetErrors.length" type="button" @click="loadOptions">{{ t('reload') }}</button>
-    <fieldset v-if="context.base === 'native'" class="card" :disabled="disabled">
-      <h2>{{ t('taskConfiguration') }}</h2>
-      <p class="hint">{{ t('bettergiDirectModeAlert') }}</p>
-      <label>
-        {{ t('bettergiOneDragonName') }}
-        <select
-          :value="config.Task.OneDragonConfigName || '默认配置'"
-          @change="change('Task', 'OneDragonConfigName', $event)"
-        >
-          <option :value="config.Task.OneDragonConfigName || '默认配置'">
-            {{ config.Task.OneDragonConfigName || t('defaultValue') }}
-          </option>
-          <option
-            v-for="item in nativeConfigs.filter(
-              item => item.value !== (config.Task.OneDragonConfigName || '默认配置')
-            )"
-            :key="item.value"
-            :value="item.value"
-          >
-            {{ item.label }}
-          </option>
-        </select>
-      </label>
-    </fieldset>
-    <template v-else>
-      <fieldset class="card" :disabled="disabled">
-        <h2>{{ t('taskConfiguration') }}</h2>
-        <label>
-          {{ t('bettergiDailyRewardParty') }}
-          <input
-            :value="config.OneDragon.DailyRewardPartyName"
-            @change="change('OneDragon', 'DailyRewardPartyName', $event)"
-          />
-        </label>
-      </fieldset>
-      <DragonQueue :editor="editor" :strategies="strategies" :domains="domains" />
-      <TeamSettings :editor="editor" :strategies="strategies" :domains="domains" />
+  <a-form layout="vertical" class="bgi-panel">
+    <a-alert
+      v-if="error"
+      type="error"
+      show-icon
+      closable
+      :message="error"
+      @close="error = ''"
+    />
+
+    <a-spin v-if="!ready && !error" />
+
+    <template v-if="ready && context">
+      <GameClient :editor="editor" />
+
+      <a-alert
+        v-if="!context.rootConfigured"
+        type="warning"
+        show-icon
+        :message="t('pickScriptRootDirectory')"
+      />
+
+      <a-alert
+        v-for="(message, index) in assetErrors"
+        :key="index"
+        type="error"
+        show-icon
+        :message="message"
+      >
+        <template v-if="index === assetErrors.length - 1" #action>
+          <a-button size="small" @click="loadOptions">
+            <template #icon><ReloadOutlined /></template>
+            {{ t('reload') }}
+          </a-button>
+        </template>
+      </a-alert>
+
+      <SectionCard
+        v-if="context.base === 'native'"
+        variant="plain"
+        :title="t('taskConfiguration')"
+      >
+        <div class="bgi-stack">
+          <a-alert type="info" show-icon :message="t('bettergiDirectModeAlert')" />
+          <a-form-item :label="t('bettergiOneDragonName')">
+            <a-select
+              size="large"
+              show-search
+              option-filter-prop="label"
+              :value="nativeConfigValue"
+              :options="nativeConfigOptions"
+              :disabled="disabled"
+              @change="
+                (val: unknown) =>
+                  run(() => save('Task', { OneDragonConfigName: String(val ?? '') }))
+              "
+            />
+          </a-form-item>
+        </div>
+      </SectionCard>
+
+      <template v-else>
+        <SectionCard variant="plain" :title="t('taskConfiguration')">
+          <a-form-item :label="t('bettergiDailyRewardParty')">
+            <a-input
+              v-model:value="dailyRewardPartyDraft"
+              size="large"
+              :disabled="disabled"
+              @blur="commitDailyRewardParty"
+              @press-enter="commitDailyRewardParty"
+            />
+          </a-form-item>
+        </SectionCard>
+
+        <DragonQueue :editor="editor" :strategies="strategies" :domains="domains" />
+        <TeamSettings :editor="editor" :strategies="strategies" :domains="domains" />
+      </template>
     </template>
-  </template>
+  </a-form>
 </template>

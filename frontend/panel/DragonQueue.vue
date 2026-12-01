@@ -1,5 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import draggable from 'vuedraggable'
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  ClearOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  HolderOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons-vue'
+import { ConfirmActionButton, NoData, SectionCard, SwitchTile } from '@auto-mas/ui'
 import type { Domain, Editor, Option, Value } from './bridge'
 import {
   builtins,
@@ -21,8 +33,10 @@ const { editor, strategies, domains } = defineProps<{
   domains: Domain[]
 }>()
 const { config, context, t, get, request, disabled, save, run, reloadContext } = editor
+
 type Catalog = { label: string; kind: Kind; options: Option[] }
 type Tree = { name: string; files: string[]; dirs: Tree[] }
+
 const slots = ref<Catalog[]>([])
 const categories = [
   { kind: 'builtin', label: 'builtin', options: [] },
@@ -32,6 +46,7 @@ const categories = [
   { kind: 'pathing', label: 'bettergiGroupKindPathing', options: [] },
   { kind: 'keymouse', label: 'bettergiGroupKindKeyMouse', options: [] },
 ] satisfies Catalog[]
+
 const catalogs = computed<Catalog[]>(() =>
   categories.map(category => ({
     ...category,
@@ -41,27 +56,27 @@ const catalogs = computed<Catalog[]>(() =>
         : (slots.value.find(item => item.kind === category.kind)?.options ?? []),
   }))
 )
+const kindOptions = computed(() =>
+  catalogs.value.map(entry => ({ value: entry.kind, label: t(entry.label) }))
+)
+
 const loading = ref(false)
 const catalogError = ref('')
 const pickedKind = ref<Kind>('builtin')
-const pickedName = ref('')
-const search = ref('')
-const confirmingClear = ref(false)
-const candidates = computed(() => {
-  const query = search.value.trim().toLowerCase()
-  return (
-    catalogs.value
-      .find(category => category.kind === pickedKind.value)
-      ?.options.filter(option => option.label.toLowerCase().includes(query)) ?? []
-  )
-})
+const pickedName = ref<string>()
+const candidates = computed(
+  () => catalogs.value.find(category => category.kind === pickedKind.value)?.options ?? []
+)
+
 const selectedId = ref<number>()
-const dragging = ref<number>()
-const oneDragon = computed(() => config.value.OneDragon)
+const displayNameDraft = ref('')
+const suffixDraft = ref('')
+
+const oneDragon = computed(() => config.value.OneDragon ?? {})
 const custom = computed(() => parseList<Group>(oneDragon.value.CustomGroups))
 const groups = computed(() => parseList<string>(oneDragon.value.Groups))
 const steps = computed(() => planSteps(context.value?.plan ?? ''))
-const selected = computed(() => rows.value.find(row => row.uid === selectedId.value))
+
 const rows = computed<Entry[]>(() => {
   const stored = parseList<Entry>(oneDragon.value.Queue)
   const primary =
@@ -86,6 +101,24 @@ const rows = computed<Entry[]>(() => {
     }
   }
   return queue
+})
+
+const selected = computed(() => rows.value.find(row => row.uid === selectedId.value))
+watch(
+  selected,
+  next => {
+    displayNameDraft.value = next?.displayName ?? ''
+    suffixDraft.value = next?.suffix ?? ''
+  },
+  { immediate: true }
+)
+
+const draggableRows = computed({
+  get: () => rows.value,
+  set: (next: Entry[]) => {
+    if (disabled.value) return
+    void run(() => persist(next))
+  },
 })
 
 function sourceKind(name: string): Kind {
@@ -163,10 +196,10 @@ function isCustom(row: Entry) {
   return row.kind === 'custom' || row.kind === 'js' || row.kind === 'scriptgroup'
 }
 
-function setCustomGroups(enabled: boolean) {
+function setCustomGroups(checked: boolean) {
   void run(async () => {
     const next =
-      custom.value.length || !enabled
+      custom.value.length || !checked
         ? custom.value
         : (
             await get<{ data: Group[] }>('one-dragon/custom-groups', {
@@ -174,7 +207,7 @@ function setCustomGroups(enabled: boolean) {
               useMasConfig: 'true',
             })
           ).data
-    await save('OneDragon', { IfUseCustomGroups: enabled, CustomGroups: JSON.stringify(next) })
+    await save('OneDragon', { IfUseCustomGroups: checked, CustomGroups: JSON.stringify(next) })
   })
 }
 
@@ -227,7 +260,7 @@ function toggle(row: Entry, checked: boolean) {
   })
 }
 
-function add(kind: Kind, name: string, alias?: Entry) {
+function add(kind: Kind, name: string | undefined, alias?: Entry) {
   if (!name) return
   return run(async () => {
     const row: Entry = { kind, name, uid: Math.max(0, ...rows.value.map(item => item.uid)) + 1 }
@@ -246,6 +279,7 @@ function add(kind: Kind, name: string, alias?: Entry) {
     }
     await persist([...rows.value, row], fields)
     selectedId.value = row.uid
+    if (!alias) pickedName.value = undefined
   })
 }
 
@@ -264,10 +298,9 @@ function remove(row: Entry) {
 }
 
 function clear() {
-  void run(async () => {
+  return run(async () => {
     await persist([], { Groups: [], CustomGroups: '[]' })
     selectedId.value = undefined
-    confirmingClear.value = false
   })
 }
 
@@ -276,18 +309,9 @@ function reorder(from: number, to: number) {
   void run(() => persist(move(rows.value, from, to)))
 }
 
-function startDrag(index: number, event: DragEvent) {
-  dragging.value = index
-  event.dataTransfer?.setData('text/plain', String(index))
-}
-
-function resetSearch() {
-  pickedName.value = ''
-  search.value = ''
-}
-
-function rename(row: Entry, field: 'displayName' | 'suffix', event: Event) {
-  const value = (event.target as HTMLInputElement).value.trim()
+function commitRename(row: Entry, field: 'displayName' | 'suffix', raw: string) {
+  const value = raw.trim()
+  if ((row[field] ?? '') === value) return
   void run(() =>
     persist(rows.value.map(item => (item.uid === row.uid ? { ...item, [field]: value } : item)))
   )
@@ -295,149 +319,219 @@ function rename(row: Entry, field: 'displayName' | 'suffix', event: Event) {
 </script>
 
 <template>
-  <section class="card">
-    <h2>{{ t('queue') }}</h2>
-    <fieldset :disabled="disabled">
-      <div class="row">
-        <label>
-          {{ t('source') }}
-          <select v-model="pickedKind" @change="resetSearch">
-            <option v-for="entry in catalogs" :key="entry.kind" :value="entry.kind">
-              {{ t(entry.label) }}
-            </option>
-          </select>
-        </label>
-        <label>
-          {{ t('search') }}
-          <input v-model="search" type="search" @input="pickedName = ''" />
-        </label>
-        <label>
-          {{ t('bettergiEnterGroupName') }}
-          <select v-model="pickedName">
-            <option value="">{{ t('choose') }}</option>
-            <option v-for="item in candidates" :key="item.value" :value="item.value">
-              {{ item.label }}
-            </option>
-          </select>
-        </label>
-        <button type="button" :disabled="!pickedName" @click="add(pickedKind, pickedName)">
-          {{ t('add') }}
-        </button>
-        <button type="button" :disabled="loading || !context?.rootConfigured" @click="loadCatalogs">
-          {{ t('reload') }}
-        </button>
-      </div>
-      <label class="switch-tile">
-        <input
-          type="checkbox"
-          :checked="!!oneDragon.IfUseCustomGroups"
-          :disabled="!context?.rootConfigured"
-          @change="setCustomGroups(($event.target as HTMLInputElement).checked)"
-        />
-        {{ t('manageCustomGroups') }}
-      </label>
-      <p v-if="catalogError" class="field-error">{{ catalogError }}</p>
-      <p v-if="!rows.length" class="hint">{{ t('emptyQueue') }}</p>
-      <ol class="queue">
-        <li
-          v-for="(row, index) in rows"
-          :key="row.uid"
-          @dragover.prevent
-          @drop.prevent="dragging !== undefined && reorder(dragging, index)"
+  <SectionCard variant="plain" :title="t('queue')">
+    <template #actions>
+      <a-space>
+        <a-button
+          size="small"
+          :disabled="disabled || loading || !context?.rootConfigured"
+          :loading="loading"
+          @click="loadCatalogs"
         >
-          <input
-            type="checkbox"
-            :aria-label="label(row)"
-            :checked="enabled(row)"
-            @change="toggle(row, ($event.target as HTMLInputElement).checked)"
-          />
-          <button
-            type="button"
-            :aria-pressed="selectedId === row.uid"
-            @click="selectedId = row.uid"
-          >
-            {{ label(row) }}
-          </button>
-          <div class="row">
-            <button
-              type="button"
-              class="drag-handle"
-              :draggable="!disabled"
-              :title="t('move')"
-              @dragstart="startDrag(index, $event)"
-              @dragend="dragging = undefined"
-              :aria-label="t('move')"
-            >
-              ↕
-            </button>
-            <button
-              type="button"
-              :disabled="index === 0"
-              :aria-label="t('up')"
-              @click="reorder(index, index - 1)"
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              :disabled="index === rows.length - 1"
-              :aria-label="t('down')"
-              @click="reorder(index, index + 1)"
-            >
-              ↓
-            </button>
-          </div>
-        </li>
-      </ol>
-      <div v-if="rows.length" class="actions">
-        <template v-if="confirmingClear">
-          <span>{{ t('confirmClearQueue') }}</span>
-          <button type="button" @click="clear">{{ t('confirm') }}</button>
-          <button type="button" @click="confirmingClear = false">{{ t('cancel') }}</button>
-        </template>
-        <button v-else type="button" @click="confirmingClear = true">{{ t('clearQueue') }}</button>
-      </div>
-      <div v-if="selected" class="subsection">
-        <h3>{{ label(selected) }}</h3>
-        <div class="row">
-          <label v-if="selected.kind !== 'builtin'">
-            {{ t('bettergiRenameNameLabel') }}
-            <input
-              :value="selected.displayName"
-              @change="rename(selected, 'displayName', $event)"
-            />
-          </label>
-          <label>
-            {{ t('bettergiRenameSuffixLabel') }}
-            <input :value="selected.suffix" @change="rename(selected, 'suffix', $event)" />
-          </label>
-        </div>
-        <div class="actions">
-          <button type="button" @click="add(selected.kind, selected.name, selected)">
-            {{ t('duplicate') }}
-          </button>
-          <button type="button" @click="remove(selected)">{{ t('remove') }}</button>
-        </div>
-      </div>
-    </fieldset>
-    <template v-if="selected && context?.rootConfigured">
-      <GroupSettings
-        v-if="selected.kind === 'builtin'"
-        :key="selected.uid"
-        :editor="editor"
-        :group="selected.name"
-        :instance="stepName(selected, rows, steps)"
-        :strategies="strategies"
-        :domains="domains"
-      />
-      <GroupProjects
-        v-else
-        :key="selected.uid"
-        :editor="editor"
-        :row="selected"
-        :name="stepName(selected, rows, steps)"
-        :catalogs="catalogs"
-      />
+          <template #icon><ReloadOutlined /></template>
+          {{ t('reload') }}
+        </a-button>
+        <ConfirmActionButton
+          v-if="rows.length"
+          size="small"
+          danger
+          tone="danger"
+          :title="t('clearQueue')"
+          :description="t('confirmClearQueue')"
+          :ok-text="t('confirm')"
+          :cancel-text="t('cancel')"
+          :disabled="disabled"
+          :confirm="clear"
+        >
+          <template #icon><ClearOutlined /></template>
+          {{ t('clearQueue') }}
+        </ConfirmActionButton>
+      </a-space>
     </template>
-  </section>
+
+    <div class="bgi-stack">
+      <a-row :gutter="[12, 12]" align="bottom">
+        <a-col :xs="24" :sm="7">
+          <a-form-item :label="t('source')">
+            <a-select
+              v-model:value="pickedKind"
+              size="large"
+              :options="kindOptions"
+              :disabled="disabled"
+              @change="pickedName = undefined"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="12">
+          <a-form-item :label="t('bettergiEnterGroupName')">
+            <a-select
+              v-model:value="pickedName"
+              size="large"
+              show-search
+              allow-clear
+              option-filter-prop="label"
+              :placeholder="t('choose')"
+              :options="candidates"
+              :disabled="disabled"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :sm="5">
+          <a-form-item label=" ">
+            <a-button
+              type="primary"
+              size="large"
+              block
+              :disabled="disabled || !pickedName"
+              @click="add(pickedKind, pickedName)"
+            >
+              <template #icon><PlusOutlined /></template>
+              {{ t('add') }}
+            </a-button>
+          </a-form-item>
+        </a-col>
+      </a-row>
+
+      <SwitchTile
+        :title="t('manageCustomGroups')"
+        :checked="!!oneDragon.IfUseCustomGroups"
+        :disabled="disabled || !context?.rootConfigured"
+        @update:checked="setCustomGroups"
+      />
+
+      <a-alert v-if="catalogError" type="error" show-icon :message="catalogError" />
+
+      <a-row :gutter="[24, 16]">
+        <a-col :xs="24" :lg="9">
+          <div class="bgi-queue-panel">
+            <NoData v-if="!rows.length" :description="t('emptyQueue')" />
+            <draggable
+              v-else
+              v-model="draggableRows"
+              item-key="uid"
+              :animation="200"
+              handle=".bgi-drag-handle"
+              :disabled="disabled"
+            >
+              <template #item="{ element, index }: { element: Entry; index: number }">
+                <div
+                  class="bgi-queue-row"
+                  :class="{
+                    'bgi-queue-row--selected': selectedId === element.uid,
+                    'bgi-queue-row--disabled': !enabled(element),
+                  }"
+                >
+                  <span class="bgi-drag-handle" :title="t('move')">
+                    <HolderOutlined />
+                  </span>
+                  <a-checkbox
+                    :checked="enabled(element)"
+                    :disabled="disabled"
+                    @change="
+                      (e: { target: { checked: boolean } }) => toggle(element, e.target.checked)
+                    "
+                  />
+                  <button
+                    type="button"
+                    class="bgi-queue-title"
+                    @click="selectedId = element.uid"
+                  >
+                    {{ label(element) }}
+                  </button>
+                  <a-space size="small">
+                    <a-button
+                      size="small"
+                      type="text"
+                      :disabled="disabled || index === 0"
+                      @click="reorder(index, index - 1)"
+                    >
+                      <template #icon><ArrowUpOutlined /></template>
+                    </a-button>
+                    <a-button
+                      size="small"
+                      type="text"
+                      :disabled="disabled || index === rows.length - 1"
+                      @click="reorder(index, index + 1)"
+                    >
+                      <template #icon><ArrowDownOutlined /></template>
+                    </a-button>
+                  </a-space>
+                </div>
+              </template>
+            </draggable>
+          </div>
+        </a-col>
+
+        <a-col :xs="24" :lg="15">
+          <div class="bgi-detail-panel">
+            <template v-if="selected">
+              <div class="bgi-detail-header">
+                <h4 class="bgi-detail-title">{{ label(selected) }}</h4>
+                <a-space>
+                  <a-button
+                    size="small"
+                    :disabled="disabled"
+                    @click="add(selected.kind, selected.name, selected)"
+                  >
+                    <template #icon><CopyOutlined /></template>
+                    {{ t('duplicate') }}
+                  </a-button>
+                  <a-button size="small" danger :disabled="disabled" @click="remove(selected)">
+                    <template #icon><DeleteOutlined /></template>
+                    {{ t('remove') }}
+                  </a-button>
+                </a-space>
+              </div>
+
+              <a-row :gutter="[16, 0]">
+                <a-col v-if="selected.kind !== 'builtin'" :xs="24" :md="12">
+                  <a-form-item :label="t('bettergiRenameNameLabel')">
+                    <a-input
+                      v-model:value="displayNameDraft"
+                      size="large"
+                      :disabled="disabled"
+                      @blur="commitRename(selected, 'displayName', displayNameDraft)"
+                      @press-enter="commitRename(selected, 'displayName', displayNameDraft)"
+                    />
+                  </a-form-item>
+                </a-col>
+                <a-col :xs="24" :md="selected.kind !== 'builtin' ? 12 : 24">
+                  <a-form-item :label="t('bettergiRenameSuffixLabel')">
+                    <a-input
+                      v-model:value="suffixDraft"
+                      size="large"
+                      :disabled="disabled"
+                      @blur="commitRename(selected, 'suffix', suffixDraft)"
+                      @press-enter="commitRename(selected, 'suffix', suffixDraft)"
+                    />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <template v-if="context?.rootConfigured">
+                <GroupSettings
+                  v-if="selected.kind === 'builtin'"
+                  :key="selected.uid"
+                  :editor="editor"
+                  :group="selected.name"
+                  :instance="stepName(selected, rows, steps)"
+                  :strategies="strategies"
+                  :domains="domains"
+                />
+                <GroupProjects
+                  v-else
+                  :key="selected.uid"
+                  :editor="editor"
+                  :row="selected"
+                  :name="stepName(selected, rows, steps)"
+                  :catalogs="catalogs"
+                />
+              </template>
+            </template>
+            <NoData v-else :description="t('choose')" />
+          </div>
+        </a-col>
+      </a-row>
+    </div>
+  </SectionCard>
 </template>
