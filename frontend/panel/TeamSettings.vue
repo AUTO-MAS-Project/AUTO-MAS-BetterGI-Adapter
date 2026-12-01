@@ -1,5 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  PlusOutlined,
+  SaveOutlined,
+} from '@ant-design/icons-vue'
+import { SectionCard, SwitchTile } from '@auto-mas/ui'
 import type { Domain, Editor, Option, Value } from './bridge'
 import {
   AUTO_BOSS_CATALOG,
@@ -18,16 +27,21 @@ type Team = {
   enabled: boolean
   scenes: Record<Scene, Condition[]>
 }
-const { editor, strategies, domains } = defineProps<{
+
+const props = defineProps<{
   editor: Editor
   strategies: Option[]
   domains: Domain[]
 }>()
-const { config, disabled, t, run, save } = editor
-const rows = computed(() => parseList<Team>(config.value.OneDragon.Teams))
+const { config, disabled, t, run, save } = props.editor
+
+const oneDragon = computed(() => config.value.OneDragon ?? {})
+const rows = computed(() => parseList<Team>(oneDragon.value.Teams))
 const draft = ref<Team>()
 const index = ref<number>()
 const validation = ref('')
+const activeScene = ref<Scene>('domain')
+
 const scenes: { kind: Scene; label: string; add: string }[] = [
   { kind: 'domain', label: 'bettergiTeamSceneDomainTab', add: 'bettergiTeamSceneAddDomain' },
   { kind: 'leyline', label: 'bettergiTeamSceneLeylineTab', add: 'bettergiTeamSceneAddLeyline' },
@@ -36,7 +50,19 @@ const scenes: { kind: Scene; label: string; add: string }[] = [
 const options = (items: string[]) =>
   [...new Set(items)].filter(Boolean).map(value => ({ value, label: value }))
 const bossRegions = options(AUTO_BOSS_CATALOG.map(item => item.region))
-const domainRegions = computed(() => options(domains.map(item => item.region)))
+const domainRegions = computed(() => options(props.domains.map(item => item.region)))
+
+const draftStrategyOptions = computed(() => {
+  const list: Option[] = [{ value: '', label: t('defaultValue') }]
+  if (
+    draft.value?.strategy &&
+    !props.strategies.some(item => item.value === draft.value?.strategy)
+  ) {
+    list.push({ value: draft.value.strategy, label: draft.value.strategy })
+  }
+  return [...list, ...props.strategies]
+})
+
 const empty = (): Team => ({
   name: '',
   strategy: '',
@@ -48,14 +74,17 @@ const empty = (): Team => ({
 function update(fields: Record<string, Value>) {
   void run(() => save('OneDragon', fields))
 }
-const persist = (rows: Team[]) => update({ Teams: JSON.stringify(rows) })
+const persist = (nextRows: Team[]) => update({ Teams: JSON.stringify(nextRows) })
+
 function edit(at?: number) {
   index.value = at
   validation.value = ''
+  activeScene.value = 'domain'
   const row = at === undefined ? empty() : (JSON.parse(JSON.stringify(rows.value[at])) as Team)
   row.scenes = { ...empty().scenes, ...row.scenes }
   draft.value = row
 }
+
 function submit() {
   if (!draft.value) return
   const name = draft.value.name.trim()
@@ -68,16 +97,16 @@ function submit() {
     validation.value = t('bettergiTeamNameExists')
     return
   }
-  const scenes = draft.value.scenes
-  const team = {
+  const draftScenes = draft.value.scenes
+  const team: Team = {
     ...draft.value,
     name,
     scenes: {
-      domain: scenes.domain.filter(condition => condition.domain?.trim()),
-      leyline: scenes.leyline.filter(
+      domain: draftScenes.domain.filter(condition => condition.domain?.trim()),
+      leyline: draftScenes.leyline.filter(
         condition => condition.country?.trim() && condition.type?.trim()
       ),
-      boss: scenes.boss.filter(condition => condition.boss?.trim()),
+      boss: draftScenes.boss.filter(condition => condition.boss?.trim()),
     },
   }
   const next =
@@ -89,14 +118,23 @@ function submit() {
     draft.value = undefined
   })
 }
+
 function toggle(at: number, enabled: boolean) {
-  persist(rows.value.map((row, index) => (index === at ? { ...row, enabled } : row)))
+  persist(rows.value.map((row, idx) => (idx === at ? { ...row, enabled } : row)))
 }
-function value(event: Event) {
-  return (event.target as HTMLSelectElement).value
+
+function regionOptionsFor(scene: Scene, current?: string) {
+  const base = scene === 'domain' ? domainRegions.value : bossRegions
+  const list: Option[] = [{ value: '', label: t('choose') }]
+  for (const item of base) list.push({ value: item.value, label: t(item.label) })
+  if (current && !base.some(item => item.value === current)) {
+    list.push({ value: current, label: current })
+  }
+  return list
 }
-function changeRegion(condition: Condition, event: Event) {
-  condition.region = value(event)
+
+function changeRegion(condition: Condition, nextRegion: string) {
+  condition.region = nextRegion
   delete condition.domain
   delete condition.reward
   delete condition.boss
@@ -109,199 +147,289 @@ function changeDomain(condition: Condition, domain: Value) {
 </script>
 
 <template>
-  <fieldset class="card" :disabled="disabled">
-    <h2>{{ t('bettergiTeamConfig') }}</h2>
-    <div class="grid">
-      <SettingInput
-        :editor="editor"
-        :field="{ key: 'PartyName', label: 'bettergiBattleParty', type: 'text' }"
-        :value="config.OneDragon.PartyName"
-        @change="update({ PartyName: $event })"
-      />
-      <SettingInput
-        :editor="editor"
-        :field="{ key: 'AutoBossStrategyName', label: 'bettergiBattleStrategy', type: 'strategy' }"
-        :value="config.OneDragon.AutoBossStrategyName"
-        :options="strategies"
-        @change="update({ AutoBossStrategyName: $event })"
-      />
-    </div>
-    <label class="switch-tile">
-      <input
-        type="checkbox"
-        :checked="!!config.OneDragon.IfUseTeams"
-        @change="update({ IfUseTeams: ($event.target as HTMLInputElement).checked })"
-      />
-      {{ t('bettergiTeamConfig') }}
-    </label>
-    <p class="hint">
-      {{ t(config.OneDragon.IfUseTeams ? 'bettergiTeamGeneralHint' : 'bettergiTeamOffTip') }}
-    </p>
-    <fieldset :disabled="!config.OneDragon.IfUseTeams">
-      <ol class="queue">
-        <li v-for="(row, at) in rows" :key="at">
-          <input
-            type="checkbox"
-            :checked="row.enabled !== false"
-            :aria-label="row.name"
-            @change="toggle(at, ($event.target as HTMLInputElement).checked)"
+  <SectionCard variant="plain" :title="t('bettergiTeamConfig')">
+    <div class="bgi-stack">
+      <a-row :gutter="[16, 0]">
+        <a-col :xs="24" :md="12">
+          <SettingInput
+            :editor="editor"
+            :field="{ key: 'PartyName', label: 'bettergiBattleParty', type: 'text' }"
+            :value="oneDragon.PartyName"
+            :disabled="disabled"
+            @change="update({ PartyName: $event })"
           />
-          <button type="button" :aria-pressed="!!draft && index === at" @click="edit(at)">
-            {{ row.name }}
-          </button>
-          <div class="row">
-            <button
-              type="button"
-              :disabled="at === 0 || !!draft"
-              :aria-label="t('up')"
-              @click="persist(move(rows, at, at - 1))"
-            >
-              ↑
+        </a-col>
+        <a-col :xs="24" :md="12">
+          <SettingInput
+            :editor="editor"
+            :field="{
+              key: 'AutoBossStrategyName',
+              label: 'bettergiBattleStrategy',
+              type: 'strategy',
+            }"
+            :value="oneDragon.AutoBossStrategyName"
+            :options="strategies"
+            :disabled="disabled"
+            @change="update({ AutoBossStrategyName: $event })"
+          />
+        </a-col>
+      </a-row>
+
+      <SwitchTile
+        :title="t('bettergiTeamConfig')"
+        :description="
+          t(oneDragon.IfUseTeams ? 'bettergiTeamGeneralHint' : 'bettergiTeamOffTip')
+        "
+        :checked="!!oneDragon.IfUseTeams"
+        :disabled="disabled"
+        @update:checked="(checked: boolean) => update({ IfUseTeams: checked })"
+      />
+
+      <div v-if="oneDragon.IfUseTeams" class="bgi-stack">
+        <div v-if="rows.length" class="bgi-queue-panel">
+          <div
+            v-for="(row, at) in rows"
+            :key="at"
+            class="bgi-queue-row"
+            :class="{
+              'bgi-queue-row--selected': !!draft && index === at,
+              'bgi-queue-row--disabled': row.enabled === false,
+            }"
+          >
+            <a-checkbox
+              :checked="row.enabled !== false"
+              :disabled="disabled"
+              @change="
+                (e: { target: { checked: boolean } }) => toggle(at, e.target.checked)
+              "
+            />
+            <button type="button" class="bgi-queue-title" :disabled="disabled" @click="edit(at)">
+              {{ row.name }}
             </button>
-            <button
-              type="button"
-              :disabled="at === rows.length - 1 || !!draft"
-              :aria-label="t('down')"
-              @click="persist(move(rows, at, at + 1))"
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              :disabled="!!draft"
-              @click="persist([...rows.slice(0, at + 1), row, ...rows.slice(at + 1)])"
-            >
-              {{ t('duplicate') }}
-            </button>
-            <button
-              type="button"
-              :disabled="!!draft"
-              @click="persist(rows.filter((_, index) => index !== at))"
-            >
-              {{ t('remove') }}
-            </button>
-          </div>
-        </li>
-      </ol>
-      <button v-if="!draft" type="button" class="subsection" @click="edit()">
-        {{ t('bettergiTeamAdd') }}
-      </button>
-      <div v-else class="subsection">
-        <div class="grid">
-          <label>{{ t('bettergiTeamNameColumn') }}<input v-model="draft.name" /></label>
-          <label
-            >{{ t('bettergiBattleStrategy') }}
-            <select v-model="draft.strategy">
-              <option value="">{{ t('defaultValue') }}</option>
-              <option
-                v-if="draft.strategy && !strategies.some(item => item.value === draft?.strategy)"
-                :value="draft.strategy"
+            <a-tag v-if="row.note" color="default">{{ row.note }}</a-tag>
+            <a-space size="small">
+              <a-button
+                size="small"
+                :disabled="disabled || at === 0 || !!draft"
+                @click="persist(move(rows, at, at - 1))"
               >
-                {{ draft.strategy }}
-              </option>
-              <option v-for="strategy in strategies" :key="strategy.value" :value="strategy.value">
-                {{ strategy.label }}
-              </option>
-            </select>
-          </label>
-          <label>{{ t('bettergiTeamNoteColumn') }}<input v-model="draft.note" /></label>
-        </div>
-        <p class="hint">{{ t('bettergiTeamSceneDialogTip') }}</p>
-        <details v-for="scene in scenes" :key="scene.kind" class="card" open>
-          <summary>{{ t(scene.label) }}</summary>
-          <div v-for="(condition, at) in draft.scenes[scene.kind]" :key="at" class="row">
-            <template v-if="scene.kind === 'leyline'">
-              <SettingInput
-                :editor="editor"
-                :field="{ key: 'country', label: 'bettergiTeamSceneCountry', type: 'select' }"
-                :value="condition.country"
-                :options="LEY_LINE_COUNTRY_OPTIONS"
-                @change="condition.country = String($event)"
-              />
-              <SettingInput
-                :editor="editor"
-                :field="{ key: 'type', label: 'bettergiTeamSceneLeylineType', type: 'select' }"
-                :value="condition.type"
-                :options="LEY_LINE_TYPE_OPTIONS"
-                @change="condition.type = String($event)"
-              />
-            </template>
-            <template v-else>
-              <label>
-                {{ t('bettergiTeamSceneRegion') }}
-                <select :value="condition.region ?? ''" @change="changeRegion(condition, $event)">
-                  <option value="">{{ t('choose') }}</option>
-                  <option
-                    v-for="item in scene.kind === 'domain' ? domainRegions : bossRegions"
-                    :key="item.value"
-                    :value="item.value"
-                  >
-                    {{ t(item.label) }}
-                  </option>
-                  <option
-                    v-if="
-                      condition.region &&
-                      !(scene.kind === 'domain' ? domainRegions : bossRegions).some(
-                        item => item.value === condition.region
-                      )
-                    "
-                    :value="condition.region"
-                  >
-                    {{ condition.region }}
-                  </option>
-                </select>
-              </label>
-              <template v-if="scene.kind === 'domain'">
-                <SettingInput
-                  :editor="editor"
-                  :field="{ key: 'domain', label: 'bettergiTeamSceneDomain', type: 'select' }"
-                  :value="condition.domain"
-                  :options="
-                    options(
-                      domains
-                        .filter(item => !condition.region || item.region === condition.region)
-                        .map(item => item.name)
-                    )
-                  "
-                  @change="changeDomain(condition, $event)"
-                />
-                <SettingInput
-                  :editor="editor"
-                  :field="{ key: 'reward', label: 'bettergiColReward', type: 'select' }"
-                  :value="condition.reward"
-                  :options="
-                    options(domains.find(item => item.name === condition.domain)?.rewards ?? [])
-                  "
-                  @change="condition.reward = String($event)"
-                />
-              </template>
-              <SettingInput
-                v-else
-                :editor="editor"
-                :field="{ key: 'boss', label: 'bettergiTeamSceneBoss', type: 'select' }"
-                :value="condition.boss"
-                :options="
-                  AUTO_BOSS_CATALOG.filter(
-                    item => !condition.region || item.region === condition.region
-                  ).map(item => ({ value: item.name, label: item.label }))
-                "
-                @change="condition.boss = String($event)"
-              />
-            </template>
-            <button type="button" @click="draft.scenes[scene.kind].splice(at, 1)">
-              {{ t('remove') }}
-            </button>
+                <template #icon><ArrowUpOutlined /></template>
+              </a-button>
+              <a-button
+                size="small"
+                :disabled="disabled || at === rows.length - 1 || !!draft"
+                @click="persist(move(rows, at, at + 1))"
+              >
+                <template #icon><ArrowDownOutlined /></template>
+              </a-button>
+              <a-button
+                size="small"
+                :disabled="disabled || !!draft"
+                @click="persist([...rows.slice(0, at + 1), row, ...rows.slice(at + 1)])"
+              >
+                <template #icon><CopyOutlined /></template>
+              </a-button>
+              <a-button
+                size="small"
+                danger
+                :disabled="disabled || !!draft"
+                @click="persist(rows.filter((_, idx) => idx !== at))"
+              >
+                <template #icon><DeleteOutlined /></template>
+              </a-button>
+            </a-space>
           </div>
-          <button type="button" @click="draft.scenes[scene.kind].push({})">
-            {{ t(scene.add) }}
-          </button>
-        </details>
-        <p v-if="validation" class="field-error">{{ validation }}</p>
-        <div class="actions">
-          <button type="button" @click="submit">{{ t('save') }}</button>
-          <button type="button" @click="draft = undefined">{{ t('cancel') }}</button>
         </div>
+
+        <div v-if="!draft">
+          <a-button type="primary" :disabled="disabled" @click="edit()">
+            <template #icon><PlusOutlined /></template>
+            {{ t('bettergiTeamAdd') }}
+          </a-button>
+        </div>
+
+        <a-card v-else size="small">
+          <div class="bgi-stack">
+            <a-row :gutter="[16, 0]">
+              <a-col :xs="24" :md="8">
+                <a-form-item :label="t('bettergiTeamNameColumn')">
+                  <a-input v-model:value="draft.name" size="large" :disabled="disabled" />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :md="8">
+                <a-form-item :label="t('bettergiBattleStrategy')">
+                  <a-select
+                    v-model:value="draft.strategy"
+                    size="large"
+                    show-search
+                    option-filter-prop="label"
+                    :options="draftStrategyOptions"
+                    :disabled="disabled"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :xs="24" :md="8">
+                <a-form-item :label="t('bettergiTeamNoteColumn')">
+                  <a-input v-model:value="draft.note" size="large" :disabled="disabled" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+
+            <a-alert type="info" show-icon :message="t('bettergiTeamSceneDialogTip')" />
+
+            <a-tabs v-model:activeKey="activeScene" size="small">
+              <a-tab-pane v-for="scene in scenes" :key="scene.kind" :tab="t(scene.label)">
+                <div class="bgi-stack">
+                  <div
+                    v-for="(condition, at) in draft.scenes[scene.kind]"
+                    :key="at"
+                    class="bgi-condition-row"
+                  >
+                    <a-row :gutter="[12, 8]" align="bottom">
+                      <template v-if="scene.kind === 'leyline'">
+                        <a-col :xs="24" :sm="10">
+                          <SettingInput
+                            :editor="editor"
+                            :field="{
+                              key: 'country',
+                              label: 'bettergiTeamSceneCountry',
+                              type: 'select',
+                            }"
+                            :value="condition.country"
+                            :options="LEY_LINE_COUNTRY_OPTIONS"
+                            :disabled="disabled"
+                            @change="condition.country = String($event)"
+                          />
+                        </a-col>
+                        <a-col :xs="24" :sm="10">
+                          <SettingInput
+                            :editor="editor"
+                            :field="{
+                              key: 'type',
+                              label: 'bettergiTeamSceneLeylineType',
+                              type: 'select',
+                            }"
+                            :value="condition.type"
+                            :options="LEY_LINE_TYPE_OPTIONS"
+                            :disabled="disabled"
+                            @change="condition.type = String($event)"
+                          />
+                        </a-col>
+                      </template>
+                      <template v-else>
+                        <a-col :xs="24" :sm="scene.kind === 'domain' ? 6 : 10">
+                          <a-form-item :label="t('bettergiTeamSceneRegion')">
+                            <a-select
+                              size="large"
+                              :value="condition.region ?? ''"
+                              :options="regionOptionsFor(scene.kind, condition.region)"
+                              :disabled="disabled"
+                              @change="(val: unknown) => changeRegion(condition, String(val ?? ''))"
+                            />
+                          </a-form-item>
+                        </a-col>
+                        <template v-if="scene.kind === 'domain'">
+                          <a-col :xs="24" :sm="7">
+                            <SettingInput
+                              :editor="editor"
+                              :field="{
+                                key: 'domain',
+                                label: 'bettergiTeamSceneDomain',
+                                type: 'select',
+                              }"
+                              :value="condition.domain"
+                              :options="
+                                options(
+                                  domains
+                                    .filter(
+                                      item => !condition.region || item.region === condition.region
+                                    )
+                                    .map(item => item.name)
+                                )
+                              "
+                              :disabled="disabled"
+                              @change="changeDomain(condition, $event)"
+                            />
+                          </a-col>
+                          <a-col :xs="24" :sm="7">
+                            <SettingInput
+                              :editor="editor"
+                              :field="{
+                                key: 'reward',
+                                label: 'bettergiColReward',
+                                type: 'select',
+                              }"
+                              :value="condition.reward"
+                              :options="
+                                options(
+                                  domains.find(item => item.name === condition.domain)?.rewards ??
+                                    []
+                                )
+                              "
+                              :disabled="disabled"
+                              @change="condition.reward = String($event)"
+                            />
+                          </a-col>
+                        </template>
+                        <a-col v-else :xs="24" :sm="10">
+                          <SettingInput
+                            :editor="editor"
+                            :field="{
+                              key: 'boss',
+                              label: 'bettergiTeamSceneBoss',
+                              type: 'select',
+                              searchable: true,
+                            }"
+                            :value="condition.boss"
+                            :options="
+                              AUTO_BOSS_CATALOG.filter(
+                                item => !condition.region || item.region === condition.region
+                              ).map(item => ({ value: item.name, label: item.label }))
+                            "
+                            :disabled="disabled"
+                            @change="condition.boss = String($event)"
+                          />
+                        </a-col>
+                      </template>
+                      <a-col :xs="24" :sm="4">
+                        <a-form-item label=" ">
+                          <a-button
+                            danger
+                            block
+                            size="large"
+                            :disabled="disabled"
+                            @click="draft.scenes[scene.kind].splice(at, 1)"
+                          >
+                            <template #icon><DeleteOutlined /></template>
+                            {{ t('remove') }}
+                          </a-button>
+                        </a-form-item>
+                      </a-col>
+                    </a-row>
+                  </div>
+
+                  <div>
+                    <a-button :disabled="disabled" @click="draft.scenes[scene.kind].push({})">
+                      <template #icon><PlusOutlined /></template>
+                      {{ t(scene.add) }}
+                    </a-button>
+                  </div>
+                </div>
+              </a-tab-pane>
+            </a-tabs>
+
+            <a-alert v-if="validation" type="error" show-icon :message="validation" />
+
+            <a-space>
+              <a-button type="primary" :disabled="disabled" @click="submit">
+                <template #icon><SaveOutlined /></template>
+                {{ t('save') }}
+              </a-button>
+              <a-button @click="draft = undefined">{{ t('cancel') }}</a-button>
+            </a-space>
+          </div>
+        </a-card>
       </div>
-    </fieldset>
-  </fieldset>
+    </div>
+  </SectionCard>
 </template>

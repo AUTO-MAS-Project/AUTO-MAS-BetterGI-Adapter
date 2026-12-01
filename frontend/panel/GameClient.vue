@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import { CloudDownloadOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons-vue'
+import { ConfirmActionButton, SectionCard } from '@auto-mas/ui'
 import type { Editor } from './bridge'
 
 const { editor } = defineProps<{ editor: Editor }>()
 const { config, context, revision, t, get, run, save, request, editorPath, report, disabled } =
   editor
+
 const servers = {
   官服: 'bettergiServerCn',
   B服: 'bettergiServerBili',
@@ -19,22 +22,35 @@ type Update = {
   detail: string
   log: string
 }
+
 const info = ref<GameInfo>()
 const gameError = ref('')
-const confirmation = ref(false)
 const taskId = ref('')
 const snapshot = ref<Update>()
+const uidDraft = ref(String(config.value.Switch?.Uid ?? ''))
+
+watch(
+  () => config.value.Switch?.Uid,
+  next => {
+    uidDraft.value = String(next ?? '')
+  }
+)
+
+const serverOptions = computed(() =>
+  Object.entries(servers).map(([value, labelKey]) => ({ value, label: t(labelKey) }))
+)
 const running = computed(() => !!taskId.value)
-const bili = computed(() => (info.value?.channel ?? config.value.Switch.Resource) === 'B服')
+const bili = computed(() => (info.value?.channel ?? config.value.Switch?.Resource) === 'B服')
 const mismatch = computed(() => {
-  const channel = info.value?.channel
-  const resource = config.value.Switch.Resource
-  return channel && channel !== (resource === '官服' || resource === 'B服' ? resource : '国际服')
+  const ch = info.value?.channel
+  const resource = config.value.Switch?.Resource
+  return ch && ch !== (resource === '官服' || resource === 'B服' ? resource : '国际服')
 })
 const channel = computed(() => {
   const value = info.value?.channel
   return value === '国际服' ? 'bettergiChannelGlobal' : value ? servers[value] : ''
 })
+
 let timer: ReturnType<typeof setTimeout>
 let lastProgress = 0
 let active = true
@@ -87,8 +103,7 @@ async function poll() {
 }
 
 function start() {
-  confirmation.value = false
-  void run(async () => {
+  return run(async () => {
     gameError.value = ''
     snapshot.value = undefined
     const result = await request<{ taskId: string }>('POST', editorPath('/update'))
@@ -105,58 +120,100 @@ async function stop() {
   snapshot.value = result
 }
 
-function change(field: string, event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  void run(() => save('Switch', { [field]: value }))
+function commitUid() {
+  const current = String(config.value.Switch?.Uid ?? '')
+  if (uidDraft.value !== current) {
+    void run(() => save('Switch', { Uid: uidDraft.value }))
+  }
 }
 </script>
 
 <template>
-  <section class="card">
-    <h2>{{ t('bettergiGameClient') }}</h2>
-    <fieldset :disabled="disabled" class="grid">
-      <label>
-        {{ t('bettergiGameServer') }}
-        <select :value="config.Switch.Resource" @change="change('Resource', $event)">
-          <option v-for="(label, id) in servers" :key="id" :value="id">{{ t(label) }}</option>
-        </select>
-      </label>
-      <label>
-        {{ t('bettergiAccountUid') }}
-        <input :value="config.Switch.Uid" @change="change('Uid', $event)" />
-      </label>
-    </fieldset>
-    <p class="hint">
-      {{ info?.installPath || context?.gamePath || t('bettergiGameClientPlaceholder') }}
-    </p>
-    <p v-if="channel" class="hint">{{ t(channel) }}</p>
-    <p v-if="mismatch" class="field-error">{{ t('serverMismatch') }}</p>
-    <p v-if="gameError" class="field-error">{{ gameError }}</p>
-    <div class="actions">
-      <template v-if="confirmation">
-        <span>{{ t('bettergiWillBeUpdated') }}</span>
-        <button type="button" :disabled="disabled" @click="start">{{ t('confirm') }}</button>
-        <button type="button" @click="confirmation = false">{{ t('cancel') }}</button>
-      </template>
-      <button v-else-if="running" type="button" @click="stop().catch(report)">
-        {{ t('stop') }}
-      </button>
-      <button
-        v-else
-        type="button"
-        :disabled="disabled || bili || !context?.rootConfigured"
-        :title="bili ? t('bettergiUpdateUnsupportedHint') : undefined"
-        @click="confirmation = true"
-      >
-        {{ t('checkUpdates') }}
-      </button>
-      <button v-if="running && gameError" type="button" @click="poll">{{ t('reload') }}</button>
+  <SectionCard variant="plain" :title="t('bettergiGameClient')">
+    <template #actions>
+      <a-space>
+        <a-button
+          v-if="running"
+          danger
+          size="small"
+          @click="stop().catch(report)"
+        >
+          <template #icon><StopOutlined /></template>
+          {{ t('stop') }}
+        </a-button>
+        <a-tooltip v-else :title="bili ? t('bettergiUpdateUnsupportedHint') : undefined">
+          <ConfirmActionButton
+            size="small"
+            :title="t('checkUpdates')"
+            :description="t('bettergiWillBeUpdated')"
+            :ok-text="t('confirm')"
+            :cancel-text="t('cancel')"
+            :disabled="disabled || bili || !context?.rootConfigured"
+            :confirm="start"
+          >
+            <template #icon><CloudDownloadOutlined /></template>
+            {{ t('checkUpdates') }}
+          </ConfirmActionButton>
+        </a-tooltip>
+        <a-button v-if="running && gameError" size="small" @click="poll">
+          <template #icon><ReloadOutlined /></template>
+          {{ t('reload') }}
+        </a-button>
+      </a-space>
+    </template>
+
+    <div class="bgi-stack">
+      <a-row :gutter="[16, 0]">
+        <a-col :xs="24" :md="12">
+          <a-form-item :label="t('bettergiGameServer')">
+            <a-select
+              size="large"
+              :value="String(config.Switch?.Resource ?? '官服')"
+              :options="serverOptions"
+              :disabled="disabled"
+              @change="(val: unknown) => run(() => save('Switch', { Resource: String(val ?? '') }))"
+            />
+          </a-form-item>
+        </a-col>
+        <a-col :xs="24" :md="12">
+          <a-form-item :label="t('bettergiAccountUid')">
+            <a-input
+              v-model:value="uidDraft"
+              size="large"
+              :disabled="disabled"
+              @blur="commitUid"
+              @press-enter="commitUid"
+            />
+          </a-form-item>
+        </a-col>
+      </a-row>
+
+      <a-space wrap>
+        <a-tag color="default">
+          {{ info?.installPath || context?.gamePath || t('bettergiGameClientPlaceholder') }}
+        </a-tag>
+        <a-tag v-if="channel" color="processing">{{ t(channel) }}</a-tag>
+      </a-space>
+
+      <a-alert v-if="mismatch" type="warning" show-icon :message="t('serverMismatch')" />
+      <a-alert v-if="gameError" type="error" show-icon :message="gameError" />
+
+      <pre v-if="running || snapshot" class="bgi-log-pre" role="status">{{
+        snapshot?.log || snapshot?.detail || t('bettergiUpdateConnecting')
+      }}</pre>
+
+      <a-alert
+        v-if="snapshot && !running"
+        :type="
+          snapshot.status === 'error'
+            ? 'error'
+            : snapshot.status === 'success'
+              ? 'success'
+              : 'info'
+        "
+        show-icon
+        :message="`${t(snapshot.status)} ${snapshot.detail}`.trim()"
+      />
     </div>
-    <pre v-if="running || snapshot" role="status">{{
-      snapshot?.log || snapshot?.detail || t('bettergiUpdateConnecting')
-    }}</pre>
-    <p v-if="snapshot && !running" :class="{ 'field-error': snapshot.status === 'error' }">
-      {{ t(snapshot.status) }} {{ snapshot.detail }}
-    </p>
-  </section>
+  </SectionCard>
 </template>
