@@ -530,12 +530,12 @@ def normalize_user_queue(user: BetterGIUserConfig, patch: dict[str, Any]) -> Non
 
 def prepare_queue_recordings(
     root: Path, script_id: str, user_id: str, queue: Any
-) -> None:
+) -> dict[Path, dict[str, Any]]:
     """为已提交队列中的录制准备账号配置组，供编辑和运行时复用。"""
     from bettergi_adapter.tools import one_dragon
 
     entries = one_dragon.parse_one_dragon_queue(queue)
-    one_dragon.ensure_keymouse_groups(
+    return one_dragon.prepare_keymouse_groups(
         root,
         script_id,
         user_id,

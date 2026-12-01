@@ -21,9 +21,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal, Self, cast
 
@@ -67,6 +67,7 @@ from auto_mas_core.host.models_config_shared import (
     none_as,
 )
 from auto_mas_core.host.utils import constants as _utils_constants
+from auto_mas_core.services import run_in_worker
 from pydantic import Field
 
 from .constants import (
@@ -106,6 +107,7 @@ class BetterGIUserConfig(UserEntry):
             return
 
         from .api_service import normalize_user_queue, prepare_queue_recordings
+        from .tools.one_dragon import write_keymouse_groups
 
         accounts = self.parent
         script = accounts.parent if accounts is not None else None
@@ -126,14 +128,27 @@ class BetterGIUserConfig(UserEntry):
                 queue = self.OneDragon.Queue
 
                 async def prepare_recordings() -> None:
-                    if not self.deleted and self.OneDragon.Queue == queue:
-                        await asyncio.to_thread(
+                    if self.deleted or self.OneDragon.Queue != queue:
+                        return
+                    recordings = await run_in_worker(
+                        partial(
                             prepare_queue_recordings,
                             root,
                             str(script.uid),
                             str(self.uid),
                             queue,
                         )
+                    )
+                    if recordings:
+                        async with config_manager.execution_gate():
+                            if (
+                                not self.deleted
+                                and self.OneDragon.Queue == queue
+                                and script.Info.RootPath == root
+                            ):
+                                await run_in_worker(
+                                    partial(write_keymouse_groups, recordings)
+                                )
 
                 config_manager.on_commit(prepare_recordings)
 
