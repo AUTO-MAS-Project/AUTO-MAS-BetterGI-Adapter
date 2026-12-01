@@ -21,10 +21,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from copy import deepcopy
 from pathlib import Path
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
 from auto_mas_core import (
     DeclarativeBlock,
@@ -32,6 +33,8 @@ from auto_mas_core import (
     PluginBlock,
     ScriptEntry,
     UserEntry,
+    config_manager,
+    ui_visibility,
 )
 from auto_mas_core.host.config import (
     ConfigCollection,
@@ -83,15 +86,56 @@ class DesktopSessionRunFields(ConfigGroup):
 class BetterGIUserConfig(UserEntry):
     "BetterGI 账号配置（更好的原神）"
 
-    ui_native_session = "config"
+    @ui_visibility("action.edit_native")
+    def _edit_native_visibility(self) -> UiVisibility:
+        return self.native_config_visibility()
+
     ui_blocks = (
         HostBlock("config_restore"),
-        HostBlock("native_session"),
+        DeclarativeBlock(("action",)),
         DeclarativeBlock(("Info",)),
         PluginBlock(page_id="user", fallback_groups=("Switch", "Task", "OneDragon")),
         DeclarativeBlock(("Notify",)),
         HostBlock("webhooks"),
     )
+
+    async def update(self, other: Self, *, check_visibility: bool = True) -> None:
+        """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""
+        if not check_visibility or "Queue" not in other.OneDragon.model_fields_set:
+            await super().update(other, check_visibility=check_visibility)
+            return
+
+        from .api_service import normalize_user_queue, prepare_queue_recordings
+
+        accounts = self.parent
+        script = accounts.parent if accounts is not None else None
+        if not isinstance(script, BetterGIConfig):
+            raise ValueError("找不到账号所属托管")
+        async with config_manager.transaction():
+            fields = {
+                name: other.OneDragon.__dict__[name]
+                for name in other.OneDragon.model_fields_set
+            }
+            normalize_user_queue(self, fields)
+            patch = other.model_copy(
+                update={"OneDragon": type(other.OneDragon).model_validate(fields)}
+            )
+            await super().update(patch, check_visibility=check_visibility)
+            root = script.Info.RootPath
+            if root is not None:
+                queue = self.OneDragon.Queue
+
+                async def prepare_recordings() -> None:
+                    if not self.deleted and self.OneDragon.Queue == queue:
+                        await asyncio.to_thread(
+                            prepare_queue_recordings,
+                            root,
+                            str(script.uid),
+                            str(self.uid),
+                            queue,
+                        )
+
+                config_manager.on_commit(prepare_recordings)
 
     class DataFields(AccountRunFields, AccountRunStatusFields): ...
 

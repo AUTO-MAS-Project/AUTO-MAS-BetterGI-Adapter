@@ -127,7 +127,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
     ui = config_editor_context(user)
     assert ui.blocks == [
         HostBlockOut(name="config_restore"),
-        HostBlockOut(name="native_session"),
+        DeclarativeBlockOut(groups=["action"]),
         DeclarativeBlockOut(groups=["Info"]),
         PluginBlockOut(
             pageId="user",
@@ -141,7 +141,10 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         ("mas", "user"),
         ("native", "script"),
     ]
-    assert ui.nativeSession == "config"
+    assert any(
+        hint["field"] == "edit_native" and hint["editable"]
+        for hint in user._get_ui_hints()["action"]
+    )
     for pool in ui.backupTargets:
         assert (await Config.list_config_backups(script_id, user_id, pool.key))[
             "items"
