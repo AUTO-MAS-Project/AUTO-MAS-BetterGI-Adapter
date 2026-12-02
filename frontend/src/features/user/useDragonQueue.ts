@@ -1,0 +1,379 @@
+import { computed, ref, watch } from 'vue'
+import type { Editor, Value } from '../../shared/bridge'
+import {
+  ALLOW_DUPLICATE_GROUPS,
+  COMBAT_GROUPS,
+  ONE_DRAGON_GROUPS,
+  isBuiltinGroup,
+  parseList,
+  planSteps,
+  stepName,
+  type Entry,
+  type Group,
+  type Kind,
+} from '../../shared/queue'
+import type { Catalogs } from './useCatalogs'
+
+/** 独立配置使用的 per-user 一条龙槽位名（后端固定）。 */
+export const MAS_CONFIG_NAME = 'MAS独立配置'
+
+type QueueRow = {
+  kind?: string
+  name?: string
+  displayName?: string
+  suffix?: string
+  uid?: number
+  planUid?: string
+  step?: string
+  enabled?: boolean
+}
+
+export type Identity = { kind: Kind; key: string }
+
+/** 写入 `CustomGroups` 的来源类型：路径/录制为独立队列项，不污染自定义配置组表。 */
+const CUSTOM_MEMBERS: Kind[] = ['custom', 'scriptgroup', 'js']
+
+/**
+ * 一条龙队列：左栏行实例、启停、增删、拖拽排序与落库。
+ *
+ * 队列是**唯一真相源**：`OneDragon.Queue` 保存顺序与成员（允许同名多实例，每行独立
+ * uid），行启停由 `Groups`（内置）/`CustomGroups`（自定义）承载；战斗 4 项的每实例
+ * 启停写执行层 `Plan` 步骤。
+ */
+export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
+  const { config, t, disabled, save, run, request, reloadContext } = editor
+
+  const editable = computed(() => config.value.Info?.Base !== 'native')
+  const steps = computed(() => planSteps(config.value.OneDragon?.Plan))
+  const groups = computed<string[]>(() => parseList<string>(config.value.OneDragon?.Groups))
+  const customGroups = computed<Group[]>(() =>
+    parseList<Group>(config.value.OneDragon?.CustomGroups)
+  )
+
+  let sequence = 0
+
+  /** 落库条目 → 行实例：沿用已持久化 uid，缺失时才按自增序号补齐。 */
+  function normalize(list: QueueRow[]): Entry[] {
+    const valid = list.filter(
+      (row): row is QueueRow & { name: string } => Boolean(row.name && String(row.name).trim())
+    )
+    // 每次归一都从当前最大 uid 重新起算：重建结果只取决于输入，避免同一队列
+    // 反复重建时行 uid 漂移（选择态与 Plan 步骤名都按 uid 定位）。
+    sequence = Math.max(0, ...valid.map(row => Number(row.uid ?? 0)))
+    return valid.map(row => {
+      const name = String(row.name)
+      // 内置 8 组名恒为 builtin（与后端 parse_one_dragon_queue 同口径强制归一）。
+      // 其余优先按目录快照校正；快照未加载（一律 custom）时沿用落库 kind，
+      // 否则首次渲染会把路径/录制行误降级成「脚本」。
+      const resolved = catalogs.resolveKind(name)
+      const stored: Kind =
+        row.kind === 'js' ||
+        row.kind === 'pathing' ||
+        row.kind === 'scriptgroup' ||
+        row.kind === 'keymouse'
+          ? row.kind
+          : 'custom'
+      const kind: Kind = isBuiltinGroup(name)
+        ? 'builtin'
+        : resolved === 'custom'
+          ? stored
+          : resolved
+      return {
+        uid: Number(row.uid ?? ++sequence),
+        kind,
+        name,
+        displayName: row.displayName,
+        suffix: row.suffix,
+        planUid: row.planUid,
+        step: row.step,
+        enabled: row.enabled,
+      }
+    })
+  }
+
+  /** 无持久化队列时的种子：8 内置（顺序即默认执行顺序）+ 已启用的自定义组。 */
+  function seed(): Entry[] {
+    const list: QueueRow[] = ONE_DRAGON_GROUPS.map(group => ({
+      kind: 'builtin',
+      name: group.value,
+    }))
+    if (config.value.OneDragon?.IfUseCustomGroups) {
+      for (const group of customGroups.value) {
+        if (catalogs.resolveKind(group.name) !== 'custom') continue
+        list.push({ kind: 'custom', name: group.name, enabled: group.enabled })
+      }
+    }
+    return normalize(list)
+  }
+
+  const rows = ref<Entry[]>([])
+
+  /**
+   * 队列水位：`Queue` 内容或目录快照变化时重建行实例。
+   * 只在真实变更时重建，避免每次渲染都换成新的 uid（选择态与拖拽会失稳）。
+   */
+  watch(
+    () => [String(config.value.OneDragon?.Queue ?? ''), catalogs.signature.value].join('\u0001'),
+    () => {
+      const stored = parseList<QueueRow>(config.value.OneDragon?.Queue)
+      rows.value = stored.length ? normalize(stored) : seed()
+    },
+    { immediate: true }
+  )
+
+  const selectedUid = ref<number>()
+  const selected = computed(() => rows.value.find(row => row.uid === selectedUid.value) ?? null)
+
+  watch(rows, next => {
+    if (selectedUid.value && !next.some(row => row.uid === selectedUid.value)) {
+      selectedUid.value = undefined
+    }
+  })
+
+  function builtinLabelKey(name: string): string {
+    return ONE_DRAGON_GROUPS.find(group => group.value === name)?.labelKey ?? ''
+  }
+
+  const prefixLabel = (row: Entry): string => {
+    if (row.kind === 'builtin') return t('bettergiGroupPrefixDefault')
+    if (row.kind === 'pathing') return t('bettergiGroupKindPathing')
+    if (row.kind === 'scriptgroup') return t('bettergiGroupKindScriptGroup')
+    if (row.kind === 'keymouse') return t('bettergiGroupKindKeyMouse')
+    return t('bettergiGroupKindCustom')
+  }
+
+  function label(row: Entry): string {
+    const key = builtinLabelKey(row.name)
+    const fallback = key ? t(key) : catalogs.displayName(row.kind, row.name)
+    const base = row.displayName || fallback || row.name
+    return row.suffix ? `${base}-${row.suffix}` : base
+  }
+
+  function enabled(row: Entry): boolean {
+    if (row.kind === 'builtin') {
+      if (COMBAT_GROUPS.has(row.name)) return row.enabled !== false
+      return groups.value.includes(row.name)
+    }
+    return row.enabled !== false
+  }
+
+  function inDragon(item: Identity): boolean {
+    return rows.value.some(row => row.kind === item.kind && row.name === item.key)
+  }
+
+  function hasOther(row: Entry): boolean {
+    return rows.value.some(item => item.uid !== row.uid && item.name === row.name)
+  }
+
+  /** 该行的执行层步骤名（战斗组按实例区分，其余等于基名）。 */
+  function groupName(row: Entry): string {
+    return stepName(row, rows.value, steps.value)
+  }
+
+  /** 队列落库：顺序/成员写 `Queue`，附带字段写同组其他键。 */
+  async function persist(next: Entry[], fields: Record<string, Value> = {}) {
+    const payload = next.map(row => {
+      const entry: Record<string, Value> = { kind: row.kind, name: row.name, uid: row.uid }
+      if (row.displayName) entry.displayName = row.displayName
+      if (row.suffix) entry.suffix = row.suffix
+      if (row.kind === 'builtin' && COMBAT_GROUPS.has(row.name)) {
+        const bound = steps.value.find(step => step.name === stepName(row, next, steps.value))
+        if (bound) entry.planUid = bound.uid
+      } else if (row.step) {
+        entry.step = row.step
+      }
+      if (row.kind !== 'builtin') entry.enabled = row.enabled !== false
+      return entry
+    })
+    await save('OneDragon', { Queue: JSON.stringify(payload), ...fields })
+    const combat = next.some(row => row.kind === 'builtin' && COMBAT_GROUPS.has(row.name))
+    if (combat && config.value.OneDragon?.UseExecutionLayer !== true) {
+      await save('OneDragon', { UseExecutionLayer: true })
+    }
+    await reloadContext()
+  }
+
+  async function planStepEnabled(name: string, next: boolean) {
+    const query = new URLSearchParams({ ...editor.ids(), name, enabled: String(next) })
+    await request('POST', '/bettergi/one-dragon/plan/step-enabled?' + query)
+  }
+
+  async function toggle(row: Entry) {
+    if (!editable.value) return
+    void run(async () => {
+      const next = !enabled(row)
+      if (row.kind === 'builtin') {
+        const merged = next
+          ? [...new Set([...groups.value, row.name])]
+          : groups.value.filter(name => name !== row.name)
+        if (COMBAT_GROUPS.has(row.name)) {
+          await planStepEnabled(groupName(row), next)
+          await persist(
+            rows.value.map(item => (item.uid === row.uid ? { ...item, enabled: next } : item)),
+            { Groups: merged }
+          )
+          return
+        }
+        await persist(rows.value, { Groups: merged })
+        return
+      }
+      const updated = rows.value.map(item =>
+        item.uid === row.uid ? { ...item, enabled: next } : item
+      )
+      await persist(updated, customFields(updated))
+    })
+  }
+
+  /**
+   * `CustomGroups` 与队列中自定义行的启用状态同步：
+   * 以现有管理表为底（保留尚未入队/被移除的组），再用行实例的 enabled 覆盖。
+   */
+  function customFields(next: Entry[]): Record<string, Value> {
+    const rowsByKind = next.filter(row => CUSTOM_MEMBERS.includes(row.kind))
+    // 以现有管理表为底（保留不在队列里的组），再用行实例的启用状态覆盖/补齐
+    const merged: Group[] = customGroups.value.map(group => ({ ...group }))
+    for (const row of rowsByKind) {
+      const found = merged.find(group => group.name === row.name)
+      if (found) found.enabled = row.enabled !== false
+      else merged.push({ name: row.name, enabled: row.enabled !== false })
+    }
+    if (!merged.length) return {}
+    return { CustomGroups: JSON.stringify(merged) }
+  }
+
+  function add(item: Identity) {
+    if (!editable.value) return
+    if (!ALLOW_DUPLICATE_GROUPS && inDragon(item)) return
+    void run(async () => {
+      const alias = rows.value.find(row => row.kind === item.kind && row.name === item.key)
+      const row: Entry = {
+        uid: Math.max(0, ...rows.value.map(entry => entry.uid)) + 1,
+        kind: item.kind,
+        name: item.key,
+        displayName: alias?.displayName,
+        enabled: true,
+      }
+      const next = [...rows.value, row]
+      const fields: Record<string, Value> = {}
+      if (item.kind === 'builtin') {
+        fields.Groups = [...new Set([...groups.value, item.key])]
+      } else if (item.kind === 'custom' || item.kind === 'scriptgroup') {
+        fields.IfUseCustomGroups = true
+      }
+      Object.assign(fields, customFields(next))
+      if (item.kind === 'custom' || item.kind === 'scriptgroup') {
+        const merged = [...customGroups.value.filter(group => group.name !== item.key)]
+        merged.push({ name: item.key, enabled: true })
+        fields.CustomGroups = JSON.stringify(merged)
+      }
+      await persist(next, fields)
+      selectedUid.value = row.uid
+    })
+  }
+
+  /** 复制相同：同一配置组追加一个独立实例（不复制真实配置组内容）。 */
+  function duplicate(row: Entry, suffix?: string) {
+    if (!editable.value) return
+    void run(async () => {
+      const copy: Entry = {
+        ...row,
+        uid: Math.max(0, ...rows.value.map(entry => entry.uid)) + 1,
+        suffix: suffix ?? row.suffix,
+        planUid: undefined,
+        step: undefined,
+      }
+      const next = [...rows.value, copy]
+      await persist(next, customFields(next))
+      selectedUid.value = copy.uid
+    })
+  }
+
+  function remove(row: Entry) {
+    if (!editable.value) return
+    void run(async () => {
+      const next = rows.value.filter(item => item.uid !== row.uid)
+      const fields: Record<string, Value> = {}
+      if (!hasOther(row)) {
+        if (row.kind === 'builtin') {
+          fields.Groups = groups.value.filter(name => name !== row.name)
+        } else if (CUSTOM_MEMBERS.includes(row.kind)) {
+          fields.CustomGroups = JSON.stringify(
+            customGroups.value.filter(group => group.name !== row.name)
+          )
+        }
+      }
+      await persist(next, fields)
+      if (selectedUid.value === row.uid) selectedUid.value = undefined
+    })
+  }
+
+  function clear() {
+    if (!editable.value) return
+    void run(async () => {
+      await persist([], { Groups: [], CustomGroups: '[]' })
+      selectedUid.value = undefined
+    })
+  }
+
+  function reorder(next: Entry[]) {
+    if (!editable.value || disabled.value) return
+    rows.value = next
+    void run(() => persist(next))
+  }
+
+  function rename(row: Entry, field: 'displayName' | 'suffix', raw: string) {
+    const value = raw.trim()
+    if ((row[field] ?? '') === value) return
+    void run(() =>
+      persist(rows.value.map(item => (item.uid === row.uid ? { ...item, [field]: value } : item)))
+    )
+  }
+
+  /** 自定义组总开关：开启时把该账号现有自定义组一并载入管理表。 */
+  function setUseCustomGroups(checked: boolean) {
+    if (!editable.value) return
+    void run(async () => {
+      const next =
+        customGroups.value.length || !checked
+          ? customGroups.value
+          : (
+              await editor.get<{ data: Group[] }>('one-dragon/custom-groups', {
+                configName: MAS_CONFIG_NAME,
+                useMasConfig: 'true',
+              })
+            ).data
+      await save('OneDragon', {
+        IfUseCustomGroups: checked,
+        CustomGroups: JSON.stringify(next),
+      })
+      await reloadContext()
+    })
+  }
+
+  return {
+    editable,
+    rows,
+    selected,
+    selectedUid,
+    steps,
+    groups,
+    customGroups,
+    label,
+    prefixLabel,
+    enabled,
+    inDragon,
+    groupName,
+    toggle,
+    add,
+    duplicate,
+    remove,
+    clear,
+    reorder,
+    rename,
+    setUseCustomGroups,
+    persist,
+    customFields,
+  }
+}
+
+export type DragonQueue = ReturnType<typeof useDragonQueue>

@@ -1,66 +1,29 @@
-import { computed, onScopeDispose, ref, shallowRef, type ComputedRef } from 'vue'
-import locale from '../../src/bettergi_adapter/i18n/zh-CN.json'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
+import {
+  type PluginPanelChange,
+  type PluginPanelConfig,
+  type PluginPanelContext,
+  type PluginPanelRequestResult,
+  type PluginPanelTarget,
+  type PluginPanelValue,
+} from '@auto-mas/host'
 
-export type Value = string | boolean | number | null | Value[] | { [key: string]: Value }
+export type Value =
+  | PluginPanelValue
+  | Value[]
+  | { [key: string]: Value }
 export type Config = Record<string, Record<string, Value>>
 export type Change = { group: string; field: string; value: Value }
-export type Target = {
-  kind: 'script' | 'setup' | 'user' | 'plan' | 'settings' | 'notification' | 'tools'
-  scriptId: string | null
-  userId: string | null
-  planId: string | null
-  configUid: string
-}
+export type Target = PluginPanelTarget
 export type EditorContext = {
   base: 'native' | 'shared' | 'independent'
   rootConfigured: boolean
   gamePath: string
   plan: string
 }
-type Reply<T> = {
-  ok: boolean
-  status: number
-  data: T & { code?: number; message?: string; detail?: string }
-}
+type Reply<T> = PluginPanelRequestResult<T>
 
-export interface HostPluginPanelContext {
-  readonly target: Target
-  readonly surface: Target['kind']
-  readonly locale: ComputedRef<string>
-  readonly locked: ComputedRef<boolean>
-  readonly busy: ComputedRef<boolean>
-  readonly values: ComputedRef<Config>
-  readonly fieldErrors: ComputedRef<Record<string, string>>
-  readonly configRevision: ComputedRef<number>
-  t: (key: string, params?: Record<string, unknown>) => string
-  request: (method: string, path: string, body?: unknown) => Promise<Reply<unknown>>
-  saveConfig: (
-    changes: Change[],
-    phase?: 'draft' | 'commit'
-  ) => Promise<{ ok: boolean; code?: string; message?: string }>
-  runAction: (
-    group: string,
-    field: string,
-    value?: unknown
-  ) => Promise<'success' | 'cancelled' | 'error'>
-  pickPath: (options: {
-    mode: 'file' | 'folder'
-    title?: string
-    defaultPath?: string
-    filters?: Array<{ name: string; extensions: string[] }>
-  }) => Promise<{ cancelled?: boolean; path?: string | null; ok?: boolean; code?: string }>
-  confirm: (options: {
-    title?: string
-    message: string
-    confirmText?: string
-    cancelText?: string
-    danger?: boolean
-  }) => Promise<{ confirmed: boolean }>
-  notify: (severity: 'info' | 'success' | 'warning' | 'error', message: string) => void
-  onConfigReloaded: (listener: (revision: number) => void) => () => void
-}
-
-const prefix = 'plugins.bettergi_adapter.'
+export type HostPluginPanelContext = PluginPanelContext
 
 export class RequestError extends Error {
   constructor(
@@ -82,7 +45,7 @@ export function usePanel(host: HostPluginPanelContext) {
   const target = computed(() => host.target)
   const disabled = computed(() => host.locked.value || host.busy.value || saving.value)
   const config = computed<Config>(() => {
-    const base = host.values.value ?? {}
+    const base: PluginPanelConfig = host.values.value ?? {}
     const overrides = optimistic.value
     const keys = Object.keys(overrides)
     if (!keys.length) return base
@@ -102,12 +65,7 @@ export function usePanel(host: HostPluginPanelContext) {
       const translated = host.t(full, hasParams ? params : undefined)
       if (translated && translated !== full) return translated
     }
-    const messages = locale as Record<string, string>
-    const fallback =
-      messages[`${prefix}panel.editor.${key}`] ??
-      messages[`${prefix}panel.editor.setting.${key}`] ??
-      key
-    return fallback.replace(/\{(\w+)\}/g, (token, name: string) => String(params[name] ?? token))
+    return key
   }
 
   function report(cause: unknown) {
@@ -157,22 +115,34 @@ export function usePanel(host: HostPluginPanelContext) {
   })
   onScopeDispose(offReload)
 
-  async function run(operation: () => Promise<void>) {
-    if (saving.value) return
-    error.value = ''
-    saving.value = true
-    try {
-      await operation()
-    } catch (cause) {
-      report(cause)
-    } finally {
-      saving.value = false
-    }
+  let pending: Promise<void> = Promise.resolve()
+
+  /**
+   * 保存串行化：以 promise 链取代布尔互斥。布尔守卫会在「上一次保存尚未返回」时
+   * 丢弃紧随其后的保存（连续勾选/删除即可触发），造成前后端状态失步。
+   */
+  function run(operation: () => Promise<void>): Promise<void> {
+    pending = pending.then(async () => {
+      error.value = ''
+      saving.value = true
+      try {
+        await operation()
+      } catch (cause) {
+        report(cause)
+      } finally {
+        saving.value = false
+      }
+    })
+    return pending
   }
 
   async function save(group: string, fields: Record<string, Value>) {
-    const changes = Object.entries(fields).map(([field, value]) => ({ group, field, value }))
-    const result = await host.saveConfig(changes, 'commit')
+    const changes: Change[] = Object.entries(fields).map(([field, value]) => ({
+      group,
+      field,
+      value,
+    }))
+    const result = await host.saveConfig(changes as PluginPanelChange[], 'commit')
     if (!result.ok) throw new Error(result.message || '保存失败')
     optimistic.value = {
       ...optimistic.value,

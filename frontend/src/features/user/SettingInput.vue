@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import { SwitchTile } from '@auto-mas/ui'
-import type { Editor, Option, Value } from './bridge'
-import type { DragonSettingField } from './groupSettingsSchema'
+import type { Editor, Option, Value } from '../../shared/bridge'
+import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 
 const props = defineProps<{
   field: DragonSettingField
@@ -13,11 +13,11 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 const emit = defineEmits<{ change: [value: Value] }>()
-const { t } = props.editor
 
 const selected = computed(() => (props.value == null ? '' : String(props.value)))
 const choices = computed(() => props.options ?? props.field.options ?? [])
 const textDraft = ref(props.value == null ? '' : String(props.value))
+
 watch(
   () => props.value,
   next => {
@@ -25,37 +25,38 @@ watch(
   }
 )
 
-const multi = computed(() =>
+const multi = computed<string[]>(() =>
   Array.isArray(props.value)
     ? props.value.map(String)
     : typeof props.value === 'string' && props.value
-      ? props.value.split(/[,;，；、｜|]/).map(item => item.trim())
+      ? props.value
+          .split(/[,;，；、｜|]/)
+          .map(item => item.trim())
+          .filter(Boolean)
       : []
 )
 
 const multiOptions = computed(() => {
-  const translated = choices.value.map(item => ({ value: item.value, label: t(item.label) }))
+  const translated = choices.value.map(item => ({ value: item.value, label: props.editor.t(item.label) }))
   const extras = multi.value
     .filter(item => !choices.value.some(option => option.value === item))
     .map(item => ({ value: item, label: item }))
   return [...translated, ...extras]
 })
 
-const selectOptions = computed(() => {
+const selectOptions = computed<Option[]>(() => {
   const items: Option[] = []
   if (!choices.value.some(item => item.value === '')) {
-    items.push({ value: '', label: t('defaultValue') })
+    items.push({ value: '', label: props.editor.t('defaultValue') })
   }
   if (selected.value && !choices.value.some(item => item.value === selected.value)) {
     items.push({ value: selected.value, label: selected.value })
   }
-  for (const item of choices.value) {
-    items.push({ value: item.value, label: t(item.label) })
-  }
+  for (const item of choices.value) items.push({ value: item.value, label: props.editor.t(item.label) })
   return items
 })
 
-function onNumberChange(next: string | number | null) {
+function onNumberChange(next: number | string | null) {
   if (next === null || next === '') return
   const num = Number(next)
   if (!Number.isFinite(num)) return
@@ -73,8 +74,8 @@ function commitText() {
 <template>
   <SwitchTile
     v-if="field.type === 'bool'"
-    :title="t(field.label)"
-    :description="field.help ? t(field.help) : undefined"
+    :title="editor.t(field.label)"
+    :description="field.help ? editor.t(field.help) : undefined"
     :checked="field.invert ? !value : !!value"
     :disabled="disabled"
     @update:checked="(checked: boolean) => emit('change', checked !== !!field.invert)"
@@ -82,8 +83,8 @@ function commitText() {
   <a-form-item v-else>
     <template #label>
       <span class="bgi-form-label">
-        <span>{{ t(field.label) }}</span>
-        <a-tooltip v-if="field.help" :title="t(field.help)">
+        <span>{{ editor.t(field.label) }}</span>
+        <a-tooltip v-if="field.help" :title="editor.t(field.help)">
           <QuestionCircleOutlined class="bgi-help-icon" />
         </a-tooltip>
       </span>
@@ -96,7 +97,7 @@ function commitText() {
       :value="multi"
       :options="multiOptions"
       :disabled="disabled"
-      @change="(vals: unknown) => emit('change', Array.isArray(vals) ? vals.map(String) : [])"
+      @change="(values: unknown) => emit('change', Array.isArray(values) ? values.map(String) : [])"
     />
     <a-select
       v-else-if="['select', 'strategy', 'boss'].includes(field.type)"
@@ -106,7 +107,7 @@ function commitText() {
       :value="selected"
       :options="selectOptions"
       :disabled="disabled"
-      @change="(val: unknown) => emit('change', String(val ?? ''))"
+      @change="(value: unknown) => emit('change', String(value ?? ''))"
     />
     <a-input-number
       v-else-if="field.type === 'number'"

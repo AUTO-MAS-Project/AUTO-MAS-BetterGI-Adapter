@@ -26,13 +26,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Annotated, Literal, cast
 
-from auto_mas_core import (
-    DeclarativeBlock,
-    HostBlock,
-    PluginBlock,
-    ScriptEntry,
-    UserEntry,
-)
+from auto_mas_core import ScriptEntry, UserEntry
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -84,14 +78,6 @@ class BetterGIUserConfig(UserEntry):
     "BetterGI 账号配置（更好的原神）"
 
     ui_native_session = "config"
-    ui_blocks = (
-        HostBlock("config_restore"),
-        HostBlock("native_session"),
-        DeclarativeBlock(("Info",)),
-        PluginBlock(page_id="user", fallback_groups=("Switch", "Task", "OneDragon")),
-        DeclarativeBlock(("Notify",)),
-        HostBlock("webhooks"),
-    )
 
     class DataFields(AccountRunFields, AccountRunStatusFields): ...
 
@@ -356,12 +342,6 @@ BetterGIUserConfig.connect(
 
 class BetterGIConfig(ScriptEntry):
     "BetterGI 配置（更好的原神，原生 GUI 原生来源 + 仅一条龙任务）"
-
-    ui_blocks = (
-        DeclarativeBlock(("Info",)),
-        HostBlock("game_binding"),
-        DeclarativeBlock(("Run", "Game", "Update")),
-    )
 
     class UpdateFields(ConfigGroup):
         TakeoverEnabled: bool = Field(
