@@ -1,0 +1,341 @@
+.bgi-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bgi-panel .ant-form-item {
+  margin-bottom: 16px;
+}
+
+/* 对齐 v5.10.0-beta.1：避免 SectionCard 默认 12px 压扁 large 控件与多选标签 */
+.bgi-panel :is(.ant-select-lg, .ant-input-lg, .ant-input-number-lg, .ant-btn-lg) {
+  font-size: 14px;
+}
+
+.bgi-panel .ant-input-number-lg {
+  border-radius: 8px;
+}
+
+.bgi-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bgi-select-full {
+  width: 100%;
+}
+
+.bgi-control-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bgi-number-full {
+  width: 100%;
+}
+
+.bgi-form-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bgi-help-icon {
+  color: var(--ant-color-text-tertiary);
+  font-size: 14px;
+}
+
+/* ---- 用户页：一条龙队列（左列表 + 右详情 2 栏） ---- */
+.bettergi-groups-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 4fr) minmax(0, 6fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .bettergi-groups-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bettergi-groups-detail-pane {
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-bg-container);
+  padding: 14px 16px;
+  min-height: 240px;
+}
+
+.bettergi-groups-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.bettergi-groups-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bettergi-groups-detail-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ant-color-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bettergi-groups-detail-note,
+.bettergi-groups-detail-empty {
+  padding: 32px 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.bettergi-groups-detail-empty {
+  min-height: 200px;
+}
+
+/* ---- 项目编辑器 ---- */
+.bgi-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.bgi-project-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-bg-container);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.bgi-project-row:hover {
+  border-color: var(--ant-color-primary-border);
+  background: var(--ant-color-primary-bg-hover);
+}
+
+.bgi-project-row-selected {
+  border-color: var(--ant-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+
+.bgi-project-row-disabled {
+  opacity: 0.7;
+}
+
+.bgi-project-drag-area {
+  flex: 2 1 0%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.bgi-project-drag-handle {
+  flex: 0 0 auto;
+  color: var(--ant-color-text-quaternary);
+  font-size: 14px;
+}
+
+.bgi-project-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--ant-color-text);
+}
+
+.bgi-project-folder {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--ant-color-text-tertiary);
+}
+
+.bgi-project-ghost {
+  opacity: 0.35;
+  background: var(--ant-color-primary-bg);
+}
+
+.bgi-project-chosen {
+  border-color: var(--ant-color-primary);
+}
+
+.bgi-project-tip {
+  margin: 10px 0 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.bgi-project-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.bgi-project-toolbar-tip {
+  margin-left: auto;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bgi-project-empty,
+.bgi-project-settings-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100px;
+  text-align: center;
+  color: var(--ant-color-text-tertiary);
+}
+
+.bgi-project-settings-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 2px;
+}
+
+.bgi-project-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.bgi-project-setting-label {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: var(--ant-color-text);
+  line-height: 1.6;
+}
+
+.bgi-project-setting-row .ant-select,
+.bgi-project-setting-row .ant-input {
+  width: 100%;
+}
+
+.bgi-project-separator {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ant-color-text);
+  border-top: 1px dashed var(--ant-color-border-secondary);
+  padding-top: 8px;
+  white-space: pre-line;
+  line-height: 1.6;
+}
+
+.bgi-project-separator-first {
+  border-top: none;
+  padding-top: 0;
+}
+
+.bgi-project-readme {
+  max-height: 55vh;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+.bgi-project-readme pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ant-color-text);
+}
+
+/* ---- 通用 ---- */
+.bgi-log-pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 20rem;
+  overflow: auto;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bgi-collapse {
+  background: transparent;
+}
+
+.bgi-collapse .ant-collapse-header {
+  align-items: center !important;
+  font-weight: 600;
+}
+
+.bgi-sub-card {
+  margin-top: 12px;
+}
+
+.bgi-condition-row {
+  padding: 10px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+/* ---- 用户页：游戏客户端 ---- */
+.game-client-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.game-client-row .ant-form-item {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.game-client-check {
+  flex-shrink: 0;
+}
