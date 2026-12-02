@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
-import { CloudDownloadOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons-vue'
-import { FieldLabelWithHint, SectionCard } from '@auto-mas/ui'
+import { StopOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
+import { AppModal, FieldLabelWithHint } from '@auto-mas/ui'
 import type { Editor } from '../../shared/bridge'
 
 /**
  * 游戏客户端：对齐 v5.10.0-beta.1 `BettergiGameClientSection.vue`。
  * 服务器与 UID 走账号配置；客户端路径与渠道识别走 `/editor/user/...`（game-info / update）。
+ * 直接嵌入 `BasicInfoBlock` 的 `<a-form layout="vertical">`，不再自带 `SectionCard` 外壳。
  */
 const props = defineProps<{
   editor: Editor
@@ -48,6 +49,7 @@ const info = ref<GameInfo>()
 const gameError = ref('')
 const taskId = ref('')
 const snapshot = ref<Update>()
+const updateOpen = ref(false)
 const uidDraft = ref(String(config.value.Switch?.Uid ?? ''))
 const pathDraft = ref('')
 
@@ -78,9 +80,6 @@ const mismatch = computed(() => {
   if (!channel.value) return false
   return EXPECTED_CHANNEL[resource.value] !== channel.value
 })
-const displayedPath = computed(
-  () => pathDraft.value || info.value?.installPath || context.value?.gamePath || ''
-)
 
 let active = true
 let readVersion = 0
@@ -163,6 +162,13 @@ async function stop() {
   snapshot.value = result
 }
 
+/** 打开更新弹窗：先给确认提示，确认后才真正发起更新任务；运行中重开则直接看日志。 */
+function openUpdateModal() {
+  gameError.value = ''
+  if (!running.value) snapshot.value = undefined
+  updateOpen.value = true
+}
+
 function commitUid() {
   if (uidDraft.value === String(config.value.Switch?.Uid ?? '')) return
   void run(() => save('Switch', { Uid: uidDraft.value }))
@@ -192,79 +198,52 @@ async function clearGamePath() {
 function commitResource(value: unknown) {
   void run(() => save('Switch', { Resource: String(value ?? '官服') }))
 }
-
-function retry() {
-  void run(loadInfo).catch(report)
-}
 </script>
 
 <template>
-  <SectionCard variant="plain" :title="t('bettergiGameClient')">
-    <template #actions>
-      <a-space>
-        <a-button v-if="running" danger size="small" @click="stop().catch(report)">
-          <template #icon><StopOutlined /></template>
-          {{ t('stop') }}
-        </a-button>
-        <a-tooltip v-else :title="updateUnsupported ? t('bettergiUpdateUnsupportedHint') : undefined">
-          <a-button
-            size="small"
-            :disabled="!editable || updateUnsupported || !context?.rootConfigured"
-            @click="start"
-          >
-            <template #icon><CloudDownloadOutlined /></template>
-            {{ t('checkUpdates') }}
-          </a-button>
-        </a-tooltip>
-        <a-button v-if="!running" size="small" :disabled="!editable" @click="retry">
-          <template #icon><ReloadOutlined /></template>
-          {{ t('reload') }}
-        </a-button>
-      </a-space>
-    </template>
+  <a-row :gutter="24">
+    <a-col :xs="24" :md="12">
+      <a-form-item>
+        <template #label>
+          <FieldLabelWithHint
+            :text="t('bettergiAccountUid')"
+            :hint="t('bettergiUidHint')"
+            variant="form"
+          />
+        </template>
+        <a-input
+          v-model:value="uidDraft"
+          size="large"
+          :placeholder="t('bettergiEnterUid')"
+          :disabled="!editable"
+          @blur="commitUid"
+          @press-enter="commitUid"
+        />
+      </a-form-item>
+    </a-col>
+    <a-col :xs="24" :md="12">
+      <a-form-item>
+        <template #label>
+          <FieldLabelWithHint
+            :text="t('bettergiGameServer')"
+            :hint="t('bettergiGameServerHint')"
+            variant="form"
+          />
+        </template>
+        <a-select
+          size="large"
+          class="bgi-select-full"
+          :value="resource"
+          :options="serverOptions"
+          :disabled="!editable"
+          @change="commitResource"
+        />
+      </a-form-item>
+    </a-col>
+  </a-row>
 
-    <div class="bgi-stack">
-      <a-row :gutter="24">
-        <a-col :xs="24" :md="12">
-          <a-form-item>
-            <template #label>
-              <FieldLabelWithHint
-                :text="t('bettergiAccountUid')"
-                :hint="t('bettergiUidHint')"
-                variant="form"
-              />
-            </template>
-            <a-input
-              v-model:value="uidDraft"
-              size="large"
-              :placeholder="t('bettergiEnterUid')"
-              :disabled="!editable"
-              @blur="commitUid"
-              @press-enter="commitUid"
-            />
-          </a-form-item>
-        </a-col>
-        <a-col :xs="24" :md="12">
-          <a-form-item>
-            <template #label>
-              <FieldLabelWithHint
-                :text="t('bettergiGameServer')"
-                :hint="t('bettergiGameServerHint')"
-                variant="form"
-              />
-            </template>
-            <a-select
-              size="large"
-              class="bgi-select-full"
-              :value="resource"
-              :options="serverOptions"
-              :disabled="!editable"
-              @change="commitResource"
-            />
-          </a-form-item>
-        </a-col>
-      </a-row>
-
+  <a-row :gutter="24">
+    <a-col :span="24">
       <div class="game-client-row">
         <a-form-item>
           <template #label>
@@ -284,6 +263,7 @@ function retry() {
           >
             <template #suffix>
               <a-space size="small">
+                <a-tag v-if="channel" color="processing">{{ channelLabel }}</a-tag>
                 <a-button type="link" size="small" :disabled="!editable" @click="pickGamePath">
                   {{ t('choose') }}
                 </a-button>
@@ -294,35 +274,52 @@ function retry() {
             </template>
           </a-input>
         </a-form-item>
-        <span class="game-client-check">
-          <a-tag v-if="channel" color="processing">{{ channelLabel }}</a-tag>
-          <a-tag v-else color="default">{{ t('bettergiGameClientUnknown') }}</a-tag>
-        </span>
+        <div class="game-client-action">
+          <a-tooltip
+            :title="updateUnsupported ? t('bettergiUpdateUnsupportedHint') : undefined"
+          >
+            <a-button
+              size="large"
+              :disabled="!editable || updateUnsupported || !context?.rootConfigured"
+              @click="openUpdateModal"
+            >
+              <template #icon><ThunderboltOutlined /></template>
+              {{ t('checkUpdates') }}
+            </a-button>
+          </a-tooltip>
+        </div>
       </div>
-
-      <a-space wrap v-if="displayedPath">
-        <a-tag color="default">{{ displayedPath }}</a-tag>
-      </a-space>
 
       <a-alert v-if="mismatch" type="warning" show-icon :message="t('serverMismatch')" />
       <a-alert v-if="gameError" type="error" show-icon :message="gameError" />
+    </a-col>
+  </a-row>
 
-      <pre v-if="running || snapshot" class="bgi-log-pre" role="status">{{
+  <AppModal
+    v-model:open="updateOpen"
+    :title="t('checkUpdates')"
+    :footer="running || snapshot ? 'close' : 'confirm'"
+    :ok-text="t('confirm')"
+    :cancel-text="t('cancel')"
+    :z-index="1500"
+    @ok="start"
+  >
+    <a-alert
+      v-if="!running && !snapshot"
+      type="info"
+      show-icon
+      :message="t('bettergiWillBeUpdated')"
+    />
+    <div v-else class="bgi-stack">
+      <pre class="bgi-log-pre" role="status">{{
         snapshot?.log || snapshot?.detail || t('bettergiUpdateConnecting')
       }}</pre>
-
-      <a-alert
-        v-if="snapshot && !running"
-        :type="
-          snapshot.status === 'error'
-            ? 'error'
-            : snapshot.status === 'success'
-              ? 'success'
-              : 'info'
-        "
-        show-icon
-        :message="`${t(snapshot.status)} ${snapshot.detail}`.trim()"
-      />
+      <div v-if="running" class="game-client-modal-actions">
+        <a-button danger @click="stop().catch(report)">
+          <template #icon><StopOutlined /></template>
+          {{ t('stop') }}
+        </a-button>
+      </div>
     </div>
-  </SectionCard>
+  </AppModal>
 </template>

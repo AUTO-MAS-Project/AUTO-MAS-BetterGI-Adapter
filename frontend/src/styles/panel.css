@@ -322,6 +322,13 @@
   background: var(--ant-color-fill-quaternary);
 }
 
+/* ---- 用户页：整页骨架 ---- */
+.bettergi-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
 /* ---- 用户页：游戏客户端 ---- */
 .game-client-row {
   display: flex;
@@ -336,6 +343,11 @@
   min-width: 0;
 }
 
-.game-client-check {
+.game-client-action {
   flex-shrink: 0;
+}
+
+.game-client-modal-actions {
+  display: flex;
+  justify-content: flex-end;
 }

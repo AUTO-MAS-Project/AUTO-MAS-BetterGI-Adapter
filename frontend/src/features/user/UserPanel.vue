@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { HistoryOutlined, ReloadOutlined } from '@ant-design/icons-vue'
-import { SectionCard, SwitchTile } from '@auto-mas/ui'
+import { HistoryOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue'
+import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
+import { FieldLabelWithHint, SectionCard } from '@auto-mas/ui'
 import {
   usePanel,
   type Domain,
@@ -23,17 +24,33 @@ import SettingInput from './SettingInput.vue'
 import TeamSettings from './TeamSettings.vue'
 
 /**
- * 账号编辑页任务区：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
- * 游戏客户端 → 任务配置（2 栏队列 + 详情）→ 队伍配置。
+ * 账号编辑整页：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
+ * 基本信息（含游戏客户端 + 配置来源 + 采集节点详情）→ 任务配置（2 栏队列 + 详情）
+ * → 队伍配置 → 脚本钩子 → 通知。
+ *
+ * 整页共用同一个 `usePanel(props.panel)`：所有 block 拿到同一份 editor，
+ * 保存串行化、乐观覆盖与错误态才不会在子组件之间各存一份。
  */
 const props = defineProps<{ panel: HostPluginPanelContext }>()
 
 const editor = usePanel(props.panel)
-const { config, context, disabled, error, t, get, save, run, reloadContext } = editor
+const {
+  config,
+  context,
+  disabled,
+  error,
+  t,
+  get,
+  save,
+  run,
+  reloadContext,
+  report,
+} = editor
 
 const ready = ref(false)
 const strategies = ref<Option[]>([])
 const domains = ref<Domain[]>([])
+const oneDragonConfigs = ref<Option[]>([])
 const assetError = ref('')
 const dailyRewardPartyDraft = ref(String(config.value.OneDragon?.DailyRewardPartyName ?? ''))
 const addOpen = ref(false)
@@ -46,12 +63,63 @@ const catalogs = useCatalogs(editor)
 const queue = useDragonQueue(editor, catalogs)
 
 /** 原生来源：MAS 任务面板整体隐藏（由 BGI 原生配置接管）。 */
-const masEnabled = computed(() => context.value?.base !== 'native')
+const masEnabled = computed(
+  () => String(config.value.Info?.Base ?? context.value?.base ?? 'independent') !== 'native'
+)
 const selected = computed(() => queue.selected.value)
 const oneDragon = computed(() => config.value.OneDragon ?? {})
 
 const nameLocked = computed(() => selected.value?.kind === 'builtin')
 const projectGroupName = computed(() => (selected.value ? queue.groupName(selected.value) : ''))
+
+/** 基本信息里的账号/密码字段（BasicInfoBlock 的 extra-fields 契约）。 */
+const accountFields = computed(() => [
+  {
+    field: 'Id',
+    type: 'text' as const,
+    label: t('bettergiAccount'),
+    hint: t('bettergiAccountHint'),
+    placeholder: t('bettergiEnterAccount'),
+  },
+  {
+    field: 'Password',
+    type: 'password' as const,
+    label: t('password'),
+    hint: t('bettergiPasswordHint'),
+    placeholder: t('bettergiEnterPasswordPlaceholder'),
+  },
+])
+
+/** 配置来源三态：BetterGI 的共享配置按账号独立落地，故 shared 置灰。 */
+const configModeOptions = computed(() => [
+  {
+    value: 'shared',
+    title: t('configModeShared'),
+    description: t('configModeSharedDesc'),
+    icon: 'file' as const,
+    disabled: true,
+    disabledReason: t('scriptModeDisabled'),
+  },
+  {
+    value: 'independent',
+    title: t('configModeIndependent'),
+    description: t('configModeIndependentDesc'),
+    icon: 'database' as const,
+  },
+  {
+    value: 'native',
+    title: t('configModeNative'),
+    description: t('configModeNativeDesc'),
+    icon: 'setting' as const,
+  },
+])
+
+const pushLogModeOptions = computed(() => [
+  { label: t('bettergiPushLogOff'), value: '关闭' },
+  { label: t('bettergiPushLogList'), value: '逐条' },
+  { label: t('bettergiPushLogSummary'), value: '汇总' },
+])
+const pushLogMode = computed(() => String(config.value.Notify?.PushLogMode ?? '汇总'))
 
 watch(
   () => config.value.OneDragon?.DailyRewardPartyName,
@@ -75,17 +143,42 @@ async function loadOptions() {
   if (failure?.status === 'rejected') assetError.value = String(failure.reason)
 }
 
+/** 一条龙配置名候选：下拉展开时按需拉取（与 v5.10.0-beta.1 同语义）。 */
+async function loadOneDragonConfigs() {
+  if (!context.value?.rootConfigured) return
+  try {
+    const result = await get<{ data: Option[] }>('one-dragon/configs')
+    oneDragonConfigs.value = result.data ?? []
+  } catch (cause) {
+    report(cause)
+  }
+}
+
 onMounted(async () => {
   await run(async () => {
     await reloadContext()
     await loadOptions()
   })
+  await loadOneDragonConfigs()
   ready.value = true
 })
 
-watch([() => context.value?.base, () => context.value?.rootConfigured], () => {
-  if (ready.value) void run(loadOptions)
-})
+// 配置来源切换（independent ⇄ native）会让整页任务区换语义：
+// 目录快照、策略/秘境目录与一条龙配置名都需按新来源重拉。
+watch(
+  [
+    () => config.value.Info?.Base,
+    () => props.panel.configRevision.value,
+    () => context.value?.rootConfigured,
+  ],
+  () => {
+    if (!ready.value) return
+    void run(async () => {
+      await loadOptions()
+      await loadOneDragonConfigs()
+    })
+  }
+)
 
 const retryOptions = () => void run(loadOptions)
 
@@ -97,6 +190,11 @@ function commitDailyRewardParty() {
 
 function updateOneDragon(fields: Record<string, Value>) {
   void run(() => save('OneDragon', fields))
+}
+
+/** 采集节点详情：`Notify.PushLogMode` 只接受三态字面量。 */
+function commitPushLogMode(value: unknown) {
+  void run(() => save('Notify', { PushLogMode: String(value ?? '汇总') }))
 }
 
 function openAdd() {
@@ -149,7 +247,7 @@ function removeRow(row: Entry) {
 </script>
 
 <template>
-  <a-form layout="vertical" class="bgi-panel">
+  <div class="bettergi-page">
     <a-alert v-if="error" type="error" show-icon closable :message="error" @close="error = ''" />
 
     <a-alert
@@ -158,8 +256,6 @@ function removeRow(row: Entry) {
       show-icon
       :message="t('pickScriptRootDirectory')"
     />
-
-    <GameClient :editor="editor" :disabled="disabled" :t="t" />
 
     <a-alert v-if="assetError" type="error" show-icon :message="assetError">
       <template #action>
@@ -170,196 +266,238 @@ function removeRow(row: Entry) {
       </template>
     </a-alert>
 
-    <SectionCard variant="plain" :title="t('taskConfiguration')">
-      <template v-if="panel.hasBackupTargets?.value" #actions>
-        <a-button size="small" :disabled="disabled" @click="panel.openRestoreModal?.()">
-          <template #icon><HistoryOutlined /></template>
-          {{ t('configRestoreTitle') }}
-        </a-button>
-      </template>
+    <BasicInfoBlock :panel="panel" :extra-fields="accountFields">
+      <GameClient :editor="editor" :disabled="disabled" :t="t" />
 
-      <div class="bgi-stack">
-        <a-alert v-if="!masEnabled" type="info" show-icon :message="t('bettergiDirectModeAlert')" />
+      <ConfigSourceBlock
+        :panel="panel"
+        embedded
+        compact
+        :show-actions="false"
+        :quick-config-readonly="true"
+        :options="configModeOptions"
+      />
 
-        <a-row :gutter="24">
-          <a-col :xs="24" :md="12">
-            <SettingInput
-              :editor="editor"
-              :field="{
-                key: 'OneDragonConfigName',
-                label: 'bettergiOneDragonName',
-                type: 'text',
-                help: 'bettergiOneDragonNameHint',
-              }"
-              :value="masEnabled ? MAS_CONFIG_NAME : String(oneDragon.OneDragonConfigName ?? '')"
-              :disabled="disabled || masEnabled"
-              @change="updateOneDragon({ OneDragonConfigName: $event })"
-            />
-          </a-col>
-          <a-col v-if="masEnabled" :xs="24" :md="12">
-            <a-form-item>
-              <template #label>
-                <span class="bgi-form-label">{{ t('bettergiDailyRewardParty') }}</span>
-              </template>
-              <a-input
-                v-model:value="dailyRewardPartyDraft"
-                size="large"
-                :disabled="disabled"
-                :placeholder="t('bettergiEnterDailyRewardParty')"
-                @blur="commitDailyRewardParty"
-                @press-enter="commitDailyRewardParty"
+      <a-row :gutter="24">
+        <a-col :xs="24" :md="12">
+          <a-form-item>
+            <template #label>
+              <FieldLabelWithHint
+                :text="t('bettergiCollectNodeDetail')"
+                :hint="t('bettergiCollectNodeDetailHint')"
+                variant="form"
               />
-            </a-form-item>
-          </a-col>
-        </a-row>
+            </template>
+            <a-select
+              size="large"
+              class="bgi-select-full"
+              :value="pushLogMode"
+              :options="pushLogModeOptions"
+              :disabled="disabled"
+              @change="commitPushLogMode"
+            />
+          </a-form-item>
+        </a-col>
+      </a-row>
+    </BasicInfoBlock>
 
-        <template v-if="masEnabled">
+    <a-form layout="vertical" class="bgi-panel">
+      <SectionCard variant="plain" :title="t('taskConfiguration')">
+        <template v-if="panel.hasBackupTargets?.value" #actions>
+          <a-button size="small" :disabled="disabled" @click="panel.openRestoreModal?.()">
+            <template #icon><HistoryOutlined /></template>
+            {{ t('configRestoreTitle') }}
+          </a-button>
+        </template>
+
+        <div class="bgi-stack">
+          <a-alert v-if="!masEnabled" type="info" show-icon :message="t('bettergiDirectModeAlert')" />
+          <a-alert
+            v-if="masEnabled"
+            type="info"
+            show-icon
+            :message="t('bettergiMasConfigHowTo')"
+            :description="t('bettergiMasConfigHowTo2')"
+          />
+
           <a-row :gutter="24">
             <a-col :xs="24" :md="12">
-              <SettingInput
-                :editor="editor"
-                :field="{
-                  key: 'PartyName',
-                  label: 'bettergiBattleParty',
-                  type: 'text',
-                  help: 'bettergiKeepExistingHint',
-                }"
-                :value="oneDragon.PartyName"
-                :disabled="disabled"
-                @change="updateOneDragon({ PartyName: $event })"
-              />
+              <a-form-item>
+                <template #label>
+                  <FieldLabelWithHint
+                    :text="t('bettergiOneDragonName')"
+                    :hint="t('bettergiOneDragonNameHint')"
+                    variant="form"
+                  />
+                </template>
+                <a-select
+                  size="large"
+                  class="bgi-select-full"
+                  show-search
+                  option-filter-prop="label"
+                  :value="
+                    masEnabled ? MAS_CONFIG_NAME : String(config.Task?.OneDragonConfigName ?? '')
+                  "
+                  :options="
+                    masEnabled
+                      ? [{ label: MAS_CONFIG_NAME, value: MAS_CONFIG_NAME }]
+                      : oneDragonConfigs
+                  "
+                  :disabled="disabled || masEnabled"
+                  @dropdown-visible-change="
+                    (open: boolean) => {
+                      if (open && !masEnabled) void loadOneDragonConfigs()
+                    }
+                  "
+                  @change="
+                    (v: unknown) =>
+                      void run(() => save('Task', { OneDragonConfigName: String(v ?? '') }))
+                  "
+                />
+              </a-form-item>
             </a-col>
             <a-col :xs="24" :md="12">
-              <SettingInput
-                :editor="editor"
-                :field="{
-                  key: 'AutoBossStrategyName',
-                  label: 'bettergiBattleStrategy',
-                  type: 'strategy',
-                  help: 'bettergiBattleStrategyHint',
-                }"
-                :value="oneDragon.AutoBossStrategyName"
-                :options="strategies"
-                :disabled="disabled"
-                @change="updateOneDragon({ AutoBossStrategyName: $event })"
-              />
+              <a-form-item v-if="masEnabled">
+                <template #label>
+                  <span class="bgi-form-label">{{ t('bettergiDailyRewardParty') }}</span>
+                </template>
+                <a-input
+                  v-model:value="dailyRewardPartyDraft"
+                  size="large"
+                  :disabled="disabled"
+                  :placeholder="t('bettergiEnterDailyRewardParty')"
+                  @blur="commitDailyRewardParty"
+                  @press-enter="commitDailyRewardParty"
+                />
+              </a-form-item>
+              <a-form-item v-else>
+                <template #label>
+                  <span class="bgi-form-label">&nbsp;</span>
+                </template>
+                <a-button
+                  type="primary"
+                  size="large"
+                  block
+                  :loading="panel.nativeSessionLoading?.value"
+                  :disabled="disabled || panel.nativeSessionActive?.value"
+                  @click="panel.startNativeSession?.()"
+                >
+                  <template #icon><SettingOutlined /></template>
+                  {{ t('bettergiConfigure') }}
+                </a-button>
+              </a-form-item>
             </a-col>
           </a-row>
 
-          <SwitchTile
-            :title="t('manageCustomGroups')"
-            :checked="!!oneDragon.IfUseCustomGroups"
-            :disabled="disabled"
-            @update:checked="queue.setUseCustomGroups"
-          />
+          <template v-if="masEnabled">
+            <a-row :gutter="24">
+              <a-col :xs="24" :md="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="{
+                    key: 'PartyName',
+                    label: 'bettergiBattleParty',
+                    type: 'text',
+                    help: 'bettergiKeepExistingHint',
+                  }"
+                  :value="oneDragon.PartyName"
+                  :disabled="disabled"
+                  @change="updateOneDragon({ PartyName: $event })"
+                />
+              </a-col>
+              <a-col :xs="24" :md="12">
+                <SettingInput
+                  :editor="editor"
+                  :field="{
+                    key: 'AutoBossStrategyName',
+                    label: 'bettergiBattleStrategy',
+                    type: 'strategy',
+                    help: 'bettergiBattleStrategyHint',
+                  }"
+                  :value="oneDragon.AutoBossStrategyName"
+                  :options="strategies"
+                  :disabled="disabled"
+                  @change="updateOneDragon({ AutoBossStrategyName: $event })"
+                />
+              </a-col>
+            </a-row>
 
-          <div class="bettergi-groups-layout">
-            <DragonQueue
-              :queue="queue"
-              :disabled="disabled"
-              :t="t"
-              @add="openAdd"
-              @duplicate="openDuplicate"
-              @rename="openRename"
-              @copy="(row: Entry) => queue.duplicate(row)"
-              @remove="removeRow"
-            />
+            <div class="bettergi-groups-layout">
+              <DragonQueue
+                :queue="queue"
+                :disabled="disabled"
+                :t="t"
+                @add="openAdd"
+                @duplicate="openDuplicate"
+                @rename="openRename"
+                @copy="(row: Entry) => queue.duplicate(row)"
+                @remove="removeRow"
+              />
 
-            <div class="bettergi-groups-detail-pane">
-              <template v-if="selected">
-                <div class="bettergi-groups-detail-header">
-                  <div class="bettergi-groups-detail-title">
-                    <a-tag size="small">{{ queue.prefixLabel(selected) }}</a-tag>
-                    <span class="bettergi-groups-detail-name">{{ queue.label(selected) }}</span>
+              <div class="bettergi-groups-detail-pane">
+                <template v-if="selected">
+                  <div class="bettergi-groups-detail-header">
+                    <div class="bettergi-groups-detail-title">
+                      <a-tag size="small">{{ queue.prefixLabel(selected) }}</a-tag>
+                      <span class="bettergi-groups-detail-name">{{ queue.label(selected) }}</span>
+                    </div>
+                    <div
+                      class="config-group-item-capsule"
+                      :class="{ active: queue.enabled(selected) }"
+                      role="switch"
+                      :aria-checked="queue.enabled(selected)"
+                      @click="queue.toggle(selected)"
+                    >
+                      <span class="config-group-item-dot"></span>
+                    </div>
                   </div>
-                  <div
-                    class="config-group-item-capsule"
-                    :class="{ active: queue.enabled(selected) }"
-                    role="switch"
-                    :aria-checked="queue.enabled(selected)"
-                    @click="queue.toggle(selected)"
-                  >
-                    <span class="config-group-item-dot"></span>
-                  </div>
-                </div>
 
-                <a-row :gutter="[16, 0]">
-                  <a-col v-if="selected.kind !== 'builtin'" :xs="24" :md="12">
-                    <a-form-item :label="t('bettergiRenameNameLabel')">
-                      <a-input
-                        :value="selected.displayName ?? ''"
-                        size="large"
-                        :disabled="disabled"
-                        @blur="
-                          (event: Event) =>
-                            selected &&
-                            queue.rename(
-                              selected,
-                              'displayName',
-                              (event.target as HTMLInputElement).value
-                            )
-                        "
-                      />
-                    </a-form-item>
-                  </a-col>
-                  <a-col :xs="24" :md="selected.kind !== 'builtin' ? 12 : 24">
-                    <a-form-item :label="t('bettergiRenameSuffixLabel')">
-                      <a-input
-                        :value="selected.suffix ?? ''"
-                        size="large"
-                        :disabled="disabled"
-                        @blur="
-                          (event: Event) =>
-                            selected &&
-                            queue.rename(selected, 'suffix', (event.target as HTMLInputElement).value)
-                        "
-                      />
-                    </a-form-item>
-                  </a-col>
-                </a-row>
-
-                <template v-if="context?.rootConfigured">
-                  <!-- key 绑定行实例 uid：切换队列行时重建面板，避免复用上一行的本地状态 -->
-                  <GroupSettings
-                    v-if="selected.kind === 'builtin'"
-                    :key="`group:${selected.uid}`"
-                    :editor="editor"
-                    :group="selected.name"
-                    :instance="queue.groupName(selected)"
-                    :strategies="strategies"
-                    :domains="domains"
-                    :disabled="disabled"
-                    :t="t"
-                  />
-                  <GroupProjects
-                    v-else
-                    :key="`project:${selected.uid}`"
-                    :editor="editor"
-                    :row="selected"
-                    :name="projectGroupName"
-                    :catalogs="catalogs"
-                    :disabled="disabled"
-                    :t="t"
-                  />
+                  <template v-if="context?.rootConfigured">
+                    <!-- key 绑定行实例 uid：切换队列行时重建面板，避免复用上一行的本地状态 -->
+                    <GroupSettings
+                      v-if="selected.kind === 'builtin'"
+                      :key="`group:${selected.uid}`"
+                      :editor="editor"
+                      :group="selected.name"
+                      :instance="queue.groupName(selected)"
+                      :strategies="strategies"
+                      :domains="domains"
+                      :disabled="disabled"
+                      :t="t"
+                    />
+                    <GroupProjects
+                      v-else
+                      :key="`project:${selected.uid}`"
+                      :editor="editor"
+                      :row="selected"
+                      :name="projectGroupName"
+                      :catalogs="catalogs"
+                      :disabled="disabled"
+                      :t="t"
+                    />
+                  </template>
                 </template>
-              </template>
-              <div v-else class="bettergi-groups-detail-empty">
-                {{ t('choose') }}
+                <div v-else class="bettergi-groups-detail-empty">
+                  {{ t('choose') }}
+                </div>
               </div>
             </div>
-          </div>
-        </template>
-      </div>
-    </SectionCard>
+          </template>
+        </div>
+      </SectionCard>
 
-    <TeamSettings
-      v-if="masEnabled"
-      :editor="editor"
-      :strategies="strategies"
-      :domains="domains"
-      :disabled="disabled"
-      :t="t"
-    />
+      <TeamSettings
+        v-if="masEnabled"
+        :editor="editor"
+        :strategies="strategies"
+        :domains="domains"
+        :disabled="disabled"
+        :t="t"
+      />
+    </a-form>
+
+    <ScriptHooksBlock :panel="panel" />
+    <NotifyBlock :panel="panel" />
 
     <AddGroupModal
       v-model:open="addOpen"
@@ -383,5 +521,5 @@ function removeRow(row: Entry) {
       :t="t"
       @confirm="confirmDuplicate"
     />
-  </a-form>
+  </div>
 </template>
