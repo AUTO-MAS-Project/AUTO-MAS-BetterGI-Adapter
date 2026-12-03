@@ -285,6 +285,8 @@ function removeRow(row: Entry) {
         :show-actions="false"
         :quick-config-readonly="true"
         :options="configModeOptions"
+        :base-binding="{ group: 'Info', field: 'Base' }"
+        :quick-config-binding="{ group: 'Info', field: 'IfQuickConfig' }"
       />
 
       <a-row :gutter="24">
