@@ -1,4 +1,4 @@
-import type { Value } from './bridge'
+import type { Value } from './operations'
 
 /**
  * 一条龙内置 8 组（顺序即 MAS 默认执行顺序）。

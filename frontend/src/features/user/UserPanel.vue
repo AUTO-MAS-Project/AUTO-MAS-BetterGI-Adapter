@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { HistoryOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue'
 import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
 import { FieldLabelWithHint, SectionCard } from '@auto-mas/ui'
+import { usePanel, type PluginPanelContext } from '@auto-mas/host'
+import { useBetterGiAccount, type Domain, type Option } from '../../shared/api'
 import {
-  usePanel,
-  type Domain,
-  type HostPluginPanelContext,
-  type Option,
+  assertSaved,
+  configChanges,
+  translate,
+  useOperationStatus,
   type Value,
-} from '../../shared/bridge'
+} from '../../shared/operations'
+import type { UserActions } from './userActions'
 import type { Entry } from '../../shared/queue'
 import { useCatalogs } from './useCatalogs'
 import { MAS_CONFIG_NAME, useDragonQueue } from './useDragonQueue'
@@ -27,25 +30,22 @@ import TeamSettings from './TeamSettings.vue'
  * 账号编辑整页：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
  * 基本信息（含游戏客户端 + 配置来源 + 采集节点详情）→ 任务配置（2 栏队列 + 详情）
  * → 队伍配置 → 脚本钩子 → 通知。
- *
- * 整页共用同一个 `usePanel(props.panel)`：所有 block 拿到同一份 editor，
- * 保存串行化、乐观覆盖与错误态才不会在子组件之间各存一份。
  */
-const props = defineProps<{ panel: HostPluginPanelContext }>()
+const props = defineProps<{ panel: PluginPanelContext }>()
 
-const editor = usePanel(props.panel)
-const {
-  config,
-  context,
-  disabled,
-  error,
-  t,
-  get,
-  save,
-  run,
-  reloadContext,
-  report,
-} = editor
+const panel = usePanel(props.panel)
+const { values: config, configRevision } = panel
+const { disabled, error, report, runOperation } = useOperationStatus(panel)
+const account = useBetterGiAccount(panel, report)
+const { context, get, reloadContext } = account
+const t = (key: string, params?: Record<string, string | number>) => translate(panel, key, params)
+const editor: UserActions = { panel, ...account, disabled, report, runOperation, t }
+
+function saveFields(group: string, fields: Record<string, Value>) {
+  return runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges(group, fields)))
+  })
+}
 
 const ready = ref(false)
 const strategies = ref<Option[]>([])
@@ -63,9 +63,7 @@ const catalogs = useCatalogs(editor)
 const queue = useDragonQueue(editor, catalogs)
 
 /** 原生来源：MAS 任务面板整体隐藏（由 BGI 原生配置接管）。 */
-const masEnabled = computed(
-  () => String(config.value.Info?.Base ?? context.value?.base ?? 'independent') !== 'native'
-)
+const masEnabled = computed(() => config.value.Info?.Base !== 'native')
 const selected = computed(() => queue.selected.value)
 const oneDragon = computed(() => config.value.OneDragon ?? {})
 
@@ -128,34 +126,48 @@ watch(
   }
 )
 
+let optionsVersion = 0
+let configsVersion = 0
+
 async function loadOptions() {
+  const version = ++optionsVersion
+  const revision = configRevision.value
   assetError.value = ''
   if (!context.value?.rootConfigured) return
   const results = await Promise.allSettled([
-    get<{ data: Option[] }>('strategies').then(result => {
-      strategies.value = result.data
-    }),
-    get<{ data: Domain[] }>('domain-catalog').then(result => {
-      domains.value = result.data
-    }),
+    get<{ data: Option[] }>('strategies'),
+    get<{ data: Domain[] }>('domain-catalog'),
   ])
+  if (version !== optionsVersion || revision !== configRevision.value) return
+  const [strategyResult, domainResult] = results
+  if (strategyResult.status === 'fulfilled') strategies.value = strategyResult.value.data
+  if (domainResult.status === 'fulfilled') domains.value = domainResult.value.data
   const failure = results.find(result => result.status === 'rejected')
   if (failure?.status === 'rejected') assetError.value = String(failure.reason)
 }
 
 /** 一条龙配置名候选：下拉展开时按需拉取（与 v5.10.0-beta.1 同语义）。 */
 async function loadOneDragonConfigs() {
+  const version = ++configsVersion
+  const revision = configRevision.value
   if (!context.value?.rootConfigured) return
   try {
     const result = await get<{ data: Option[] }>('one-dragon/configs')
-    oneDragonConfigs.value = result.data ?? []
+    if (version === configsVersion && revision === configRevision.value) {
+      oneDragonConfigs.value = result.data ?? []
+    }
   } catch (cause) {
-    report(cause)
+    if (version === configsVersion && revision === configRevision.value) report(cause)
   }
 }
 
+onScopeDispose(() => {
+  optionsVersion++
+  configsVersion++
+})
+
 onMounted(async () => {
-  await run(async () => {
+  await runOperation(async () => {
     await reloadContext()
     await loadOptions()
   })
@@ -168,33 +180,33 @@ onMounted(async () => {
 watch(
   [
     () => config.value.Info?.Base,
-    () => props.panel.configRevision.value,
+    configRevision,
     () => context.value?.rootConfigured,
   ],
   () => {
     if (!ready.value) return
-    void run(async () => {
+    void runOperation(async () => {
       await loadOptions()
       await loadOneDragonConfigs()
     })
   }
 )
 
-const retryOptions = () => void run(loadOptions)
+const retryOptions = () => void runOperation(loadOptions)
 
 function commitDailyRewardParty() {
   const current = String(config.value.OneDragon?.DailyRewardPartyName ?? '')
   if (dailyRewardPartyDraft.value === current) return
-  void run(() => save('OneDragon', { DailyRewardPartyName: dailyRewardPartyDraft.value }))
+  void saveFields('OneDragon', { DailyRewardPartyName: dailyRewardPartyDraft.value })
 }
 
 function updateOneDragon(fields: Record<string, Value>) {
-  void run(() => save('OneDragon', fields))
+  void saveFields('OneDragon', fields)
 }
 
 /** 采集节点详情：`Notify.PushLogMode` 只接受三态字面量。 */
 function commitPushLogMode(value: unknown) {
-  void run(() => save('Notify', { PushLogMode: String(value ?? '汇总') }))
+  void saveFields('Notify', { PushLogMode: String(value ?? '汇总') })
 }
 
 function openAdd() {
@@ -224,15 +236,12 @@ function confirmRename(payload: { displayName: string; suffix: string }) {
   if (!row) return
   const target = queue.rows.value.find(item => item.uid === row.uid)
   if (!target) return
-  if ((target.displayName ?? '') !== payload.displayName) {
-    queue.rename(target, 'displayName', payload.displayName)
-  }
-  if ((target.suffix ?? '') !== payload.suffix) queue.rename(target, 'suffix', payload.suffix)
+  queue.rename(target, payload)
   renameTarget.value = null
 }
 
 function removeRow(row: Entry) {
-  void props.panel
+  void panel
     .confirm({
       title: t('bettergiRemoveFromDragonTitle'),
       message: t('bettergiRemoveFromDragonContent'),
@@ -351,7 +360,7 @@ function removeRow(row: Entry) {
                   "
                   @change="
                     (v: unknown) =>
-                      void run(() => save('Task', { OneDragonConfigName: String(v ?? '') }))
+                      void saveFields('Task', { OneDragonConfigName: String(v ?? '') })
                   "
                 />
               </a-form-item>

@@ -2,12 +2,14 @@
 import { computed, ref, watch } from 'vue'
 import { QuestionCircleOutlined } from '@ant-design/icons-vue'
 import { SwitchTile } from '@auto-mas/ui'
-import type { Editor, Option, Value } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import type { Option } from '../../shared/api'
+import type { Value } from '../../shared/operations'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 
 const props = defineProps<{
   field: DragonSettingField
-  editor: Editor
+  editor: UserActions
   value?: Value
   options?: Option[]
   disabled?: boolean

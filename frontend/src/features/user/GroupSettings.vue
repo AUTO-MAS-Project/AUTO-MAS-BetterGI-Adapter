@@ -4,10 +4,11 @@
  * 实现见 `GroupSettingsPane.vue`；本文件保留历史文件名并转发属性。
  */
 import GroupSettingsPane from './GroupSettingsPane.vue'
-import type { Domain, Editor, Option } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import type { Domain, Option } from '../../shared/api'
 
 defineProps<{
-  editor: Editor
+  editor: UserActions
   group: string
   instance: string
   strategies: Option[]

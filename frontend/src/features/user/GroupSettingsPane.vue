@@ -2,7 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { QuestionCircleOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { NoData } from '@auto-mas/ui'
-import type { Domain, Editor, Option, Value } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import type { Domain, Option } from '../../shared/api'
+import type { Value } from '../../shared/operations'
 import {
   AUTO_BOSS_CATALOG,
   BUILTIN_GROUP_SETTING_SECTIONS,
@@ -13,7 +15,7 @@ import {
 import SettingInput from './SettingInput.vue'
 
 const props = defineProps<{
-  editor: Editor
+  editor: UserActions
   /** 内置组基名（如「自动秘境」） */
   group: string
   /** 该行实例的执行层步骤名（形如 自动秘境-3） */
@@ -24,8 +26,8 @@ const props = defineProps<{
   t: (key: string) => string
 }>()
 
-const { get, post, run, reloadContext } = props.editor
-/** 模板内直接调用（词表前缀由 usePanel 统一补全） */
+const { get, post, runOperation, reloadContext } = props.editor
+/** 模板内直接调用（词表前缀由页面翻译函数补全） */
 const t = props.t
 const editor = props.editor
 const disabled = computed(() => props.disabled)
@@ -90,7 +92,7 @@ async function load() {
   }
 }
 
-watch([() => props.instance, () => props.group, props.editor.revision], () => void load(), {
+watch([() => props.instance, () => props.group, props.editor.panel.configRevision], () => void load(), {
   immediate: true,
 })
 
@@ -173,7 +175,7 @@ function rewardEnabled(row: WeeklyDomainTableRow): boolean {
 function write(field: DragonSettingField, value: Value, related: Settings = {}) {
   const source = field.source ?? 'dragon'
   const fields = { [field.key]: value, ...related }
-  void run(async () => {
+  void runOperation(async () => {
     await post(endpoints[source], { configName, groupName: props.instance, settings: fields })
     data.value[source] = { ...data.value[source], ...fields }
   })

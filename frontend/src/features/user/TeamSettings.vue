@@ -9,7 +9,9 @@ import {
   SaveOutlined,
 } from '@ant-design/icons-vue'
 import { SectionCard, SwitchTile } from '@auto-mas/ui'
-import type { Domain, Editor, Option, Value } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import type { Domain, Option } from '../../shared/api'
+import { assertSaved, configChanges, type Value } from '../../shared/operations'
 import {
   AUTO_BOSS_CATALOG,
   LEY_LINE_COUNTRY_OPTIONS,
@@ -33,15 +35,16 @@ type Team = {
  * 开启后按「战斗场景」为战斗任务选队（对齐 v5.10.0-beta.1 `BettergiTeamSettings.vue`）。
  */
 const props = defineProps<{
-  editor: Editor
+  editor: UserActions
   strategies: Option[]
   domains: Domain[]
   disabled: boolean
   t: (key: string) => string
 }>()
 
-const { config, save, run } = props.editor
-/** 模板内直接调用（词表前缀由 usePanel 统一补全） */
+const { panel, runOperation } = props.editor
+const config = panel.values
+/** 模板内直接调用（词表前缀由页面翻译函数补全） */
 const t = props.t
 const editor = props.editor
 const disabled = computed(() => props.disabled)
@@ -83,7 +86,9 @@ const empty = (): Team => ({
 })
 
 function update(fields: Record<string, Value>) {
-  void run(() => save('OneDragon', fields))
+  void runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('OneDragon', fields)))
+  })
 }
 
 function persist(next: Team[]) {
@@ -127,8 +132,8 @@ function submit() {
     editing === undefined
       ? [...rows.value, team]
       : rows.value.map((row, at) => (at === editing ? team : row))
-  void run(async () => {
-    await save('OneDragon', { Teams: JSON.stringify(next) })
+  void runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('OneDragon', { Teams: JSON.stringify(next) })))
     draft.value = undefined
   })
 }
