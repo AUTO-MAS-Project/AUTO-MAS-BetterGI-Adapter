@@ -7,6 +7,7 @@
   "plugins.bettergi_adapter.config.Game.IfAutoUpdate.label": "ゲームの更新を管理",
   "plugins.bettergi_adapter.config.Game.IfAutoUpdate.tip": "起動前にメインデータと音声パックを差分自動更新します。差分がない場合は停止して公式ランチャーへ委ねます（B サーバー非対応）。",
   "plugins.bettergi_adapter.config.Game.label": "ゲームクライアント",
+  "plugins.bettergi_adapter.config.Info.Tag.label": "アカウントタグ",
   "plugins.bettergi_adapter.config.Info.Base.label": "設定の参照元",
   "plugins.bettergi_adapter.config.Info.Base.options.independent": "アカウントごとの設定",
   "plugins.bettergi_adapter.config.Info.Base.options.native": "BetterGI のネイティブ設定",
