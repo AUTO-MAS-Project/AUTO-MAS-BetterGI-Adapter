@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   FieldLabelWithHint,
   PathPickerField,
@@ -9,16 +9,19 @@ import {
   SectionCard,
 } from '@auto-mas/ui'
 import { GameBindingBlock } from '@auto-mas/blocks'
-import { usePanel, type HostPluginPanelContext, type Value } from '../../shared/bridge'
+import { usePanel, type PluginPanelContext, type PluginPanelValue } from '@auto-mas/host'
+import { assertSaved, configChanges, translate, useOperationStatus } from '../../shared/operations'
 
 /**
  * 托管编辑页：对齐 v5.10.0-beta.1 `BetterGIScriptEdit.vue` 的分区顺序
  * 基本信息 → 程序更新 → 游戏配置（+ 游戏绑定）→ 运行配置。
  */
-const props = defineProps<{ panel: HostPluginPanelContext }>()
+const props = defineProps<{ panel: PluginPanelContext }>()
 
-const editor = usePanel(props.panel)
-const { config, context, disabled, error, t, save, run, pickPath, reloadContext } = editor
+const panel = usePanel(props.panel)
+const { values: config, pickPath } = panel
+const { disabled, error, runOperation } = useOperationStatus(panel)
+const t = (key: string) => translate(panel, key)
 
 const nameDraft = ref('')
 const pathDraft = ref('')
@@ -28,11 +31,7 @@ function syncFromConfig() {
   pathDraft.value = String(config.value.Info?.RootPath ?? '')
 }
 
-watch(config, syncFromConfig, { immediate: true, deep: true })
-
-onMounted(() => {
-  void run(reloadContext)
-})
+watch([config, panel.configRevision], syncFromConfig, { immediate: true, deep: true })
 
 const ready = computed(() => !disabled.value)
 const takeover = computed(() => Boolean(config.value.Update?.TakeoverEnabled))
@@ -71,8 +70,10 @@ watch(
   { immediate: true }
 )
 
-function commit(group: string, fields: Record<string, Value>) {
-  void run(() => save(group, fields))
+function commit(group: string, fields: Record<string, PluginPanelValue>) {
+  void runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges(group, fields)))
+  })
 }
 
 function commitCdk(value: string) {
@@ -103,7 +104,7 @@ async function pickRoot() {
     <a-alert v-if="error" type="error" show-icon closable :message="error" @close="error = ''" />
 
     <a-alert
-      v-if="context && !context.rootConfigured"
+      v-if="!config.Info?.RootPath"
       type="warning"
       show-icon
       :message="t('pickScriptRootDirectory')"

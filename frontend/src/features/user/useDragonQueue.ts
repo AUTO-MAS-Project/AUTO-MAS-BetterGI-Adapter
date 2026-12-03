@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
-import type { Editor, Value } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import { assertSaved, configChanges, type Value } from '../../shared/operations'
 import {
   ALLOW_DUPLICATE_GROUPS,
   COMBAT_GROUPS,
@@ -40,8 +41,9 @@ const CUSTOM_MEMBERS: Kind[] = ['custom', 'scriptgroup', 'js']
  * uid），行启停由 `Groups`（内置）/`CustomGroups`（自定义）承载；战斗 4 项的每实例
  * 启停写执行层 `Plan` 步骤。
  */
-export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
-  const { config, t, disabled, save, run, request, reloadContext } = editor
+export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
+  const { panel, t, disabled, runOperation, request, reloadContext } = editor
+  const config = panel.values
 
   const editable = computed(() => config.value.Info?.Base !== 'native')
   const steps = computed(() => planSteps(config.value.OneDragon?.Plan))
@@ -185,11 +187,13 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
       if (row.kind !== 'builtin') entry.enabled = row.enabled !== false
       return entry
     })
-    await save('OneDragon', { Queue: JSON.stringify(payload), ...fields })
     const combat = next.some(row => row.kind === 'builtin' && COMBAT_GROUPS.has(row.name))
-    if (combat && config.value.OneDragon?.UseExecutionLayer !== true) {
-      await save('OneDragon', { UseExecutionLayer: true })
-    }
+    const changes = configChanges('OneDragon', {
+      Queue: JSON.stringify(payload),
+      ...fields,
+      ...(combat && config.value.OneDragon?.UseExecutionLayer !== true && { UseExecutionLayer: true }),
+    })
+    assertSaved(await panel.saveConfig(changes))
     await reloadContext()
   }
 
@@ -200,7 +204,7 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
 
   async function toggle(row: Entry) {
     if (!editable.value) return
-    void run(async () => {
+    void runOperation(async () => {
       const next = !enabled(row)
       if (row.kind === 'builtin') {
         const merged = next
@@ -244,7 +248,7 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
   function add(item: Identity) {
     if (!editable.value) return
     if (!ALLOW_DUPLICATE_GROUPS && inDragon(item)) return
-    void run(async () => {
+    void runOperation(async () => {
       const alias = rows.value.find(row => row.kind === item.kind && row.name === item.key)
       const row: Entry = {
         uid: Math.max(0, ...rows.value.map(entry => entry.uid)) + 1,
@@ -274,7 +278,7 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
   /** 复制相同：同一配置组追加一个独立实例（不复制真实配置组内容）。 */
   function duplicate(row: Entry, suffix?: string) {
     if (!editable.value) return
-    void run(async () => {
+    void runOperation(async () => {
       const copy: Entry = {
         ...row,
         uid: Math.max(0, ...rows.value.map(entry => entry.uid)) + 1,
@@ -290,7 +294,7 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
 
   function remove(row: Entry) {
     if (!editable.value) return
-    void run(async () => {
+    void runOperation(async () => {
       const next = rows.value.filter(item => item.uid !== row.uid)
       const fields: Record<string, Value> = {}
       if (!hasOther(row)) {
@@ -309,7 +313,7 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
 
   function clear() {
     if (!editable.value) return
-    void run(async () => {
+    void runOperation(async () => {
       await persist([], { Groups: [], CustomGroups: '[]' })
       selectedUid.value = undefined
     })
@@ -318,21 +322,22 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
   function reorder(next: Entry[]) {
     if (!editable.value || disabled.value) return
     rows.value = next
-    void run(() => persist(next))
+    void runOperation(() => persist(next))
   }
 
-  function rename(row: Entry, field: 'displayName' | 'suffix', raw: string) {
-    const value = raw.trim()
-    if ((row[field] ?? '') === value) return
-    void run(() =>
-      persist(rows.value.map(item => (item.uid === row.uid ? { ...item, [field]: value } : item)))
+  function rename(row: Entry, names: { displayName: string; suffix: string }) {
+    const displayName = names.displayName.trim()
+    const suffix = names.suffix.trim()
+    if ((row.displayName ?? '') === displayName && (row.suffix ?? '') === suffix) return
+    void runOperation(() =>
+      persist(rows.value.map(item => item.uid === row.uid ? { ...item, displayName, suffix } : item))
     )
   }
 
   /** 自定义组总开关：开启时把该账号现有自定义组一并载入管理表。 */
   function setUseCustomGroups(checked: boolean) {
     if (!editable.value) return
-    void run(async () => {
+    void runOperation(async () => {
       const next =
         customGroups.value.length || !checked
           ? customGroups.value
@@ -342,10 +347,11 @@ export function useDragonQueue(editor: Editor, catalogs: Catalogs) {
                 useMasConfig: 'true',
               })
             ).data
-      await save('OneDragon', {
+      const changes = configChanges('OneDragon', {
         IfUseCustomGroups: checked,
         CustomGroups: JSON.stringify(next),
       })
+      assertSaved(await panel.saveConfig(changes))
       await reloadContext()
     })
   }

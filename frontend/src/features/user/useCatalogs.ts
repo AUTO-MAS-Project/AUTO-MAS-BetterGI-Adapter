@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
-import type { Editor, Option } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import type { Option } from '../../shared/api'
 import type { Kind } from '../../shared/queue'
 
 /** BetterGI `AutoPathing` 目录树节点（后端 `BetterGIPathingNode`）。 */
@@ -47,8 +48,9 @@ const isMasOwnGroup = (name: string): boolean =>
  * 用户页共享的 BetterGI 目录快照：JS 脚本 / 配置组 / 录制 / 地图追踪树。
  * 只读，不参与保存队列；`revision` 变化时重新拉取。
  */
-export function useCatalogs(editor: Editor) {
-  const { context, revision, t, get, report } = editor
+export function useCatalogs(editor: UserActions) {
+  const { context, panel, t, get, report } = editor
+  const revision = panel.configRevision
 
   const jsScripts = ref<Option[]>([])
   const scriptGroups = ref<Option[]>([])

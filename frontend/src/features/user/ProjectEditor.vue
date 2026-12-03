@@ -9,7 +9,9 @@ import {
 } from '@ant-design/icons-vue'
 import draggable from 'vuedraggable'
 import { NoData } from '@auto-mas/ui'
-import { RequestError, type Editor, type Option, type Value } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import { RequestError, type Option } from '../../shared/api'
+import type { Value } from '../../shared/operations'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import { pathingDisplayName, type Entry } from '../../shared/queue'
 import type { Catalogs, PathingTreeNode } from './useCatalogs'
@@ -43,7 +45,7 @@ type Source = { value: string; label: string; options: Option[] }
  * 项目行可拖拽排序、双击打开「脚本配置 / 说明」弹窗。
  */
 const props = defineProps<{
-  editor: Editor
+  editor: UserActions
   row: Entry
   /** 读写键（实例名：首实例=基名，其余=基名-uid） */
   name: string
@@ -52,8 +54,8 @@ const props = defineProps<{
   t: (key: string) => string
 }>()
 
-const { get, post, run } = props.editor
-/** 模板内直接调用（词表前缀由 usePanel 统一补全） */
+const { get, post, runOperation } = props.editor
+/** 模板内直接调用（词表前缀由页面翻译函数补全） */
 const t = props.t
 const disabled = computed(() => props.disabled)
 
@@ -163,7 +165,7 @@ watch(() => `${props.row.kind}:${props.name}`, () => void load(), { immediate: t
 /** 落库：整份配置组 json（projects 顺序 + 各项目设置）写 per-user 副本。 */
 async function persist(next: Row[]): Promise<boolean> {
   let saved = false
-  await run(async () => {
+  await runOperation(async () => {
     const body = next.map((row, index) => {
       const { rowUid: _dropped, ...rest } = row
       void _dropped

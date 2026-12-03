@@ -2,7 +2,8 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { StopOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
 import { AppModal, FieldLabelWithHint } from '@auto-mas/ui'
-import type { Editor } from '../../shared/bridge'
+import type { UserActions } from './userActions'
+import { assertSaved, configChanges } from '../../shared/operations'
 
 /**
  * 游戏客户端：对齐 v5.10.0-beta.1 `BettergiGameClientSection.vue`。
@@ -10,13 +11,14 @@ import type { Editor } from '../../shared/bridge'
  * 直接嵌入 `BasicInfoBlock` 的 `<a-form layout="vertical">`，不再自带 `SectionCard` 外壳。
  */
 const props = defineProps<{
-  editor: Editor
+  editor: UserActions
   disabled: boolean
   t: (key: string) => string
 }>()
 
-const { config, context, revision, get, run, save, request, editorPath, pickPath, report } =
-  props.editor
+const { panel, context, get, runOperation, request, editorPath, report } = props.editor
+const { values: config, configRevision: revision, pickPath } = panel
+
 
 const SERVERS = {
   官服: 'bettergiServerCn',
@@ -54,7 +56,7 @@ const uidDraft = ref(String(config.value.Switch?.Uid ?? ''))
 const pathDraft = ref('')
 
 const editable = computed(() => !props.disabled)
-/** 模板内直接调用（词表前缀由 usePanel 统一补全） */
+/** 模板内直接调用（词表前缀由页面翻译函数补全） */
 const t = props.t
 
 const serverOptions = computed(() =>
@@ -116,7 +118,7 @@ async function loadInfo() {
 
 watch(
   [() => context.value?.gamePath, () => context.value?.rootConfigured, revision],
-  () => void run(loadInfo),
+  () => void runOperation(loadInfo),
   { immediate: true }
 )
 
@@ -145,7 +147,7 @@ async function poll() {
 }
 
 function start() {
-  return run(async () => {
+  return runOperation(async () => {
     gameError.value = ''
     snapshot.value = undefined
     const result = await request<{ taskId: string }>('POST', editorPath('/update'))
@@ -171,7 +173,9 @@ function openUpdateModal() {
 
 function commitUid() {
   if (uidDraft.value === String(config.value.Switch?.Uid ?? '')) return
-  void run(() => save('Switch', { Uid: uidDraft.value }))
+  void runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('Switch', { Uid: uidDraft.value })))
+  })
 }
 
 async function commitPath(value: string) {
@@ -181,7 +185,9 @@ async function commitPath(value: string) {
   // 与 BGI 当前路径一致 → 存空（跟随语义，BGI 改了自动跟），否则存显式覆盖值
   const payload = globalPath && normalize(next) === normalize(globalPath) ? '' : next
   if (payload === String(config.value.Switch?.GamePath ?? '')) return
-  await run(() => save('Switch', { GamePath: payload }))
+  await runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('Switch', { GamePath: payload })))
+  })
 }
 
 async function pickGamePath() {
@@ -196,7 +202,9 @@ async function clearGamePath() {
 }
 
 function commitResource(value: unknown) {
-  void run(() => save('Switch', { Resource: String(value ?? '官服') }))
+  void runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('Switch', { Resource: String(value ?? '官服') })))
+  })
 }
 </script>
 
