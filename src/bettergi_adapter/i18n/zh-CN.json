@@ -35,6 +35,8 @@
   "plugins.bettergi_adapter.config.Switch.label": "切换账号",
   "plugins.bettergi_adapter.config.Task.OneDragonConfigName.label": "一条龙配置名",
   "plugins.bettergi_adapter.config.Task.label": "一条龙配置",
+  "plugins.bettergi_adapter.config.Update.Channel.options.stable": "稳定版",
+  "plugins.bettergi_adapter.config.Update.Channel.options.beta": "测试版",
   "plugins.bettergi_adapter.config.Update.TakeoverEnabled.tip": "运行前检查更新 BetterGI 官方版本，普通失败沿用当前安装，运行期间临时屏蔽本体更新弹窗。",
   "plugins.bettergi_adapter.config.Update.label": "BetterGI 程序更新",
   "plugins.bettergi_adapter.panel.editor.add": "添加",

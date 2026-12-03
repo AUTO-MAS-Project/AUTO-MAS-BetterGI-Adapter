@@ -35,6 +35,8 @@
   "plugins.bettergi_adapter.config.Switch.label": "Account switching",
   "plugins.bettergi_adapter.config.Task.OneDragonConfigName.label": "OneDragon configuration name",
   "plugins.bettergi_adapter.config.Task.label": "OneDragon configuration",
+  "plugins.bettergi_adapter.config.Update.Channel.options.stable": "Stable",
+  "plugins.bettergi_adapter.config.Update.Channel.options.beta": "Beta",
   "plugins.bettergi_adapter.config.Update.TakeoverEnabled.tip": "Checks and installs official BetterGI updates before running, falling back on ordinary failures while suppressing BetterGI update popups during runs.",
   "plugins.bettergi_adapter.config.Update.label": "BetterGI program updates",
   "plugins.bettergi_adapter.panel.editor.add": "Add",
