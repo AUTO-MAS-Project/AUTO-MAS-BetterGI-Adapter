@@ -7,6 +7,7 @@
   "plugins.bettergi_adapter.config.Game.IfAutoUpdate.label": "接管游戏更新",
   "plugins.bettergi_adapter.config.Game.IfAutoUpdate.tip": "启动游戏前由 MAS 自动增量更新主资源与语音包；无增量包时停止并交回官方启动器（不支持 B 服）。",
   "plugins.bettergi_adapter.config.Game.label": "游戏客户端",
+  "plugins.bettergi_adapter.config.Info.Tag.label": "账号标签",
   "plugins.bettergi_adapter.config.Info.Base.label": "配置来源",
   "plugins.bettergi_adapter.config.Info.Base.options.independent": "账号独立配置",
   "plugins.bettergi_adapter.config.Info.Base.options.native": "脚本直接控制",

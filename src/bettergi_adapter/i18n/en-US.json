@@ -7,6 +7,7 @@
   "plugins.bettergi_adapter.config.Game.IfAutoUpdate.label": "Manage game updates",
   "plugins.bettergi_adapter.config.Game.IfAutoUpdate.tip": "Automatically applies incremental game and voice updates before launch; stops for the official launcher if no delta package exists (Bilibili server unsupported).",
   "plugins.bettergi_adapter.config.Game.label": "Game client",
+  "plugins.bettergi_adapter.config.Info.Tag.label": "Account tags",
   "plugins.bettergi_adapter.config.Info.Base.label": "Configuration source",
   "plugins.bettergi_adapter.config.Info.Base.options.independent": "Per-account configuration",
   "plugins.bettergi_adapter.config.Info.Base.options.native": "Native BetterGI",
