@@ -103,7 +103,8 @@ class BetterGIUserConfig(UserEntry):
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""
         if not check_visibility or "Queue" not in other.OneDragon.model_fields_set:
-            await super().update(other, check_visibility=check_visibility)
+            async with config_manager.transaction():
+                await super().update(other, check_visibility=check_visibility)
             return
 
         from .api_service import normalize_user_queue, prepare_queue_recordings
