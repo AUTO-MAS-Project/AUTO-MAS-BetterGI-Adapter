@@ -27,15 +27,7 @@ from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal, Self, cast
 
-from auto_mas_core import (
-    DeclarativeBlock,
-    HostBlock,
-    PluginBlock,
-    ScriptEntry,
-    UserEntry,
-    config_manager,
-    ui_visibility,
-)
+from auto_mas_core import ScriptEntry, UserEntry, config_manager, ui_visibility
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -90,15 +82,6 @@ class BetterGIUserConfig(UserEntry):
     @ui_visibility("action.edit_native")
     def _edit_native_visibility(self) -> UiVisibility:
         return self.native_config_visibility()
-
-    ui_blocks = (
-        HostBlock("config_restore"),
-        DeclarativeBlock(("action",)),
-        DeclarativeBlock(("Info",)),
-        PluginBlock(page_id="user", fallback_groups=("Switch", "Task", "OneDragon")),
-        DeclarativeBlock(("Notify",)),
-        HostBlock("webhooks"),
-    )
 
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""
@@ -416,12 +399,6 @@ BetterGIUserConfig.connect(
 
 class BetterGIConfig(ScriptEntry):
     "BetterGI 配置（更好的原神，原生 GUI 原生来源 + 仅一条龙任务）"
-
-    ui_blocks = (
-        DeclarativeBlock(("Info",)),
-        HostBlock("game_binding"),
-        DeclarativeBlock(("Run", "Game", "Update")),
-    )
 
     class UpdateFields(ConfigGroup):
         TakeoverEnabled: bool = Field(

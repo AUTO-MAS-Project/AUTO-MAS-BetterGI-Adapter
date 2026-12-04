@@ -9,13 +9,15 @@ import {
   SaveOutlined,
 } from '@ant-design/icons-vue'
 import { SectionCard, SwitchTile } from '@auto-mas/ui'
-import type { Domain, Editor, Option, Value } from './bridge'
+import type { UserActions } from './userActions'
+import type { Domain, Option } from '../../shared/api'
+import { assertSaved, configChanges, type Value } from '../../shared/operations'
 import {
   AUTO_BOSS_CATALOG,
   LEY_LINE_COUNTRY_OPTIONS,
   LEY_LINE_TYPE_OPTIONS,
-} from './groupSettingsSchema'
-import { move, parseList } from './queue'
+} from '../../shared/groupSettingsSchema'
+import { move, parseList } from '../../shared/queue'
 import SettingInput from './SettingInput.vue'
 
 type Scene = 'domain' | 'leyline' | 'boss'
@@ -28,12 +30,24 @@ type Team = {
   scenes: Record<Scene, Condition[]>
 }
 
+/**
+ * 队伍配置：位于「任务配置」下方，胶囊开关控制启停；
+ * 开启后按「战斗场景」为战斗任务选队（对齐 v5.10.0-beta.1 `BettergiTeamSettings.vue`）。
+ */
 const props = defineProps<{
-  editor: Editor
+  editor: UserActions
   strategies: Option[]
   domains: Domain[]
+  disabled: boolean
+  t: (key: string) => string
 }>()
-const { config, disabled, t, run, save } = props.editor
+
+const { panel, runOperation } = props.editor
+const config = panel.values
+/** 模板内直接调用（词表前缀由页面翻译函数补全） */
+const t = props.t
+const editor = props.editor
+const disabled = computed(() => props.disabled)
 
 const oneDragon = computed(() => config.value.OneDragon ?? {})
 const rows = computed(() => parseList<Team>(oneDragon.value.Teams))
@@ -47,17 +61,17 @@ const scenes: { kind: Scene; label: string; add: string }[] = [
   { kind: 'leyline', label: 'bettergiTeamSceneLeylineTab', add: 'bettergiTeamSceneAddLeyline' },
   { kind: 'boss', label: 'bettergiTeamSceneBossTab', add: 'bettergiTeamSceneAddBoss' },
 ]
-const options = (items: string[]) =>
-  [...new Set(items)].filter(Boolean).map(value => ({ value, label: value }))
+
+function options(values: string[]): Option[] {
+  return [...new Set(values)].filter(Boolean).map(value => ({ value, label: value }))
+}
+
 const bossRegions = options(AUTO_BOSS_CATALOG.map(item => item.region))
 const domainRegions = computed(() => options(props.domains.map(item => item.region)))
 
-const draftStrategyOptions = computed(() => {
+const draftStrategyOptions = computed<Option[]>(() => {
   const list: Option[] = [{ value: '', label: t('defaultValue') }]
-  if (
-    draft.value?.strategy &&
-    !props.strategies.some(item => item.value === draft.value?.strategy)
-  ) {
+  if (draft.value?.strategy && !props.strategies.some(item => item.value === draft.value?.strategy)) {
     list.push({ value: draft.value.strategy, label: draft.value.strategy })
   }
   return [...list, ...props.strategies]
@@ -72,9 +86,14 @@ const empty = (): Team => ({
 })
 
 function update(fields: Record<string, Value>) {
-  void run(() => save('OneDragon', fields))
+  void runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('OneDragon', fields)))
+  })
 }
-const persist = (nextRows: Team[]) => update({ Teams: JSON.stringify(nextRows) })
+
+function persist(next: Team[]) {
+  update({ Teams: JSON.stringify(next) })
+}
 
 function edit(at?: number) {
   index.value = at
@@ -97,24 +116,24 @@ function submit() {
     validation.value = t('bettergiTeamNameExists')
     return
   }
-  const draftScenes = draft.value.scenes
+  const scenes = draft.value.scenes
   const team: Team = {
     ...draft.value,
     name,
     scenes: {
-      domain: draftScenes.domain.filter(condition => condition.domain?.trim()),
-      leyline: draftScenes.leyline.filter(
+      domain: scenes.domain.filter(condition => condition.domain?.trim()),
+      leyline: scenes.leyline.filter(
         condition => condition.country?.trim() && condition.type?.trim()
       ),
-      boss: draftScenes.boss.filter(condition => condition.boss?.trim()),
+      boss: scenes.boss.filter(condition => condition.boss?.trim()),
     },
   }
   const next =
     editing === undefined
       ? [...rows.value, team]
       : rows.value.map((row, at) => (at === editing ? team : row))
-  void run(async () => {
-    await save('OneDragon', { Teams: JSON.stringify(next) })
+  void runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('OneDragon', { Teams: JSON.stringify(next) })))
     draft.value = undefined
   })
 }
@@ -123,13 +142,11 @@ function toggle(at: number, enabled: boolean) {
   persist(rows.value.map((row, idx) => (idx === at ? { ...row, enabled } : row)))
 }
 
-function regionOptionsFor(scene: Scene, current?: string) {
+function regionOptions(scene: Scene, current?: string): Option[] {
   const base = scene === 'domain' ? domainRegions.value : bossRegions
   const list: Option[] = [{ value: '', label: t('choose') }]
-  for (const item of base) list.push({ value: item.value, label: t(item.label) })
-  if (current && !base.some(item => item.value === current)) {
-    list.push({ value: current, label: current })
-  }
+  for (const item of base) list.push({ value: item.value, label: item.value })
+  if (current && !base.some(item => item.value === current)) list.push({ value: current, label: current })
   return list
 }
 
@@ -144,66 +161,50 @@ function changeDomain(condition: Condition, domain: Value) {
   condition.domain = String(domain)
   delete condition.reward
 }
+
+const domainsInRegion = (region?: string): Option[] =>
+  options(
+    props.domains.filter(item => !region || item.region === region).map(item => item.name)
+  )
+
+const rewardsOf = (domain?: string): Option[] =>
+  options(props.domains.find(item => item.name === domain)?.rewards ?? [])
+
+const bossesInRegion = (region?: string): Option[] =>
+  AUTO_BOSS_CATALOG.filter(item => !region || item.region === region).map(item => ({
+    value: item.name,
+    label: item.label,
+  }))
 </script>
 
 <template>
   <SectionCard variant="plain" :title="t('bettergiTeamConfig')">
     <div class="bgi-stack">
-      <a-row :gutter="[16, 0]">
-        <a-col :xs="24" :md="12">
-          <SettingInput
-            :editor="editor"
-            :field="{ key: 'PartyName', label: 'bettergiBattleParty', type: 'text' }"
-            :value="oneDragon.PartyName"
-            :disabled="disabled"
-            @change="update({ PartyName: $event })"
-          />
-        </a-col>
-        <a-col :xs="24" :md="12">
-          <SettingInput
-            :editor="editor"
-            :field="{
-              key: 'AutoBossStrategyName',
-              label: 'bettergiBattleStrategy',
-              type: 'strategy',
-            }"
-            :value="oneDragon.AutoBossStrategyName"
-            :options="strategies"
-            :disabled="disabled"
-            @change="update({ AutoBossStrategyName: $event })"
-          />
-        </a-col>
-      </a-row>
-
       <SwitchTile
         :title="t('bettergiTeamConfig')"
-        :description="
-          t(oneDragon.IfUseTeams ? 'bettergiTeamGeneralHint' : 'bettergiTeamOffTip')
-        "
+        :description="t(oneDragon.IfUseTeams ? 'bettergiTeamGeneralHint' : 'bettergiTeamOffTip')"
         :checked="!!oneDragon.IfUseTeams"
         :disabled="disabled"
         @update:checked="(checked: boolean) => update({ IfUseTeams: checked })"
       />
 
       <div v-if="oneDragon.IfUseTeams" class="bgi-stack">
-        <div v-if="rows.length" class="bgi-queue-panel">
+        <div v-if="rows.length" class="bgi-team-list">
           <div
             v-for="(row, at) in rows"
             :key="at"
-            class="bgi-queue-row"
+            class="bgi-team-row"
             :class="{
-              'bgi-queue-row--selected': !!draft && index === at,
-              'bgi-queue-row--disabled': row.enabled === false,
+              'bgi-team-row--selected': !!draft && index === at,
+              'bgi-team-row--disabled': row.enabled === false,
             }"
           >
             <a-checkbox
               :checked="row.enabled !== false"
               :disabled="disabled"
-              @change="
-                (e: { target: { checked: boolean } }) => toggle(at, e.target.checked)
-              "
+              @change="(event: { target: { checked: boolean } }) => toggle(at, event.target.checked)"
             />
-            <button type="button" class="bgi-queue-title" :disabled="disabled" @click="edit(at)">
+            <button type="button" class="bgi-team-title" :disabled="disabled" @click="edit(at)">
               {{ row.name }}
             </button>
             <a-tag v-if="row.note" color="default">{{ row.note }}</a-tag>
@@ -322,9 +323,9 @@ function changeDomain(condition: Condition, domain: Value) {
                             <a-select
                               size="large"
                               :value="condition.region ?? ''"
-                              :options="regionOptionsFor(scene.kind, condition.region)"
+                              :options="regionOptions(scene.kind, condition.region)"
                               :disabled="disabled"
-                              @change="(val: unknown) => changeRegion(condition, String(val ?? ''))"
+                              @change="(value: unknown) => changeRegion(condition, String(value ?? ''))"
                             />
                           </a-form-item>
                         </a-col>
@@ -338,15 +339,7 @@ function changeDomain(condition: Condition, domain: Value) {
                                 type: 'select',
                               }"
                               :value="condition.domain"
-                              :options="
-                                options(
-                                  domains
-                                    .filter(
-                                      item => !condition.region || item.region === condition.region
-                                    )
-                                    .map(item => item.name)
-                                )
-                              "
+                              :options="domainsInRegion(condition.region)"
                               :disabled="disabled"
                               @change="changeDomain(condition, $event)"
                             />
@@ -360,12 +353,7 @@ function changeDomain(condition: Condition, domain: Value) {
                                 type: 'select',
                               }"
                               :value="condition.reward"
-                              :options="
-                                options(
-                                  domains.find(item => item.name === condition.domain)?.rewards ??
-                                    []
-                                )
-                              "
+                              :options="rewardsOf(condition.domain)"
                               :disabled="disabled"
                               @change="condition.reward = String($event)"
                             />
@@ -381,11 +369,7 @@ function changeDomain(condition: Condition, domain: Value) {
                               searchable: true,
                             }"
                             :value="condition.boss"
-                            :options="
-                              AUTO_BOSS_CATALOG.filter(
-                                item => !condition.region || item.region === condition.region
-                              ).map(item => ({ value: item.name, label: item.label }))
-                            "
+                            :options="bossesInRegion(condition.region)"
                             :disabled="disabled"
                             @change="condition.boss = String($event)"
                           />
@@ -433,3 +417,49 @@ function changeDomain(condition: Condition, domain: Value) {
     </div>
   </SectionCard>
 </template>
+
+<style scoped>
+.bgi-team-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.bgi-team-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+}
+
+.bgi-team-row:last-child {
+  border-bottom: none;
+}
+
+.bgi-team-row--selected {
+  background: var(--ant-color-primary-bg);
+}
+
+.bgi-team-row--disabled .bgi-team-title {
+  opacity: 0.55;
+}
+
+.bgi-team-title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  color: var(--ant-color-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

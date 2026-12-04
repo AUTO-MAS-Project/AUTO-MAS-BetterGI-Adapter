@@ -1,0 +1,519 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import {
+  CheckCircleFilled,
+  ClearOutlined,
+  DeleteOutlined,
+  HolderOutlined,
+  PlusOutlined,
+} from '@ant-design/icons-vue'
+import draggable from 'vuedraggable'
+import { NoData } from '@auto-mas/ui'
+import type { UserActions } from './userActions'
+import { RequestError, type Option } from '../../shared/api'
+import type { Value } from '../../shared/operations'
+import type { DragonSettingField } from '../../shared/groupSettingsSchema'
+import { pathingDisplayName, type Entry } from '../../shared/queue'
+import type { Catalogs, PathingTreeNode } from './useCatalogs'
+import SettingInput from './SettingInput.vue'
+
+type Project = {
+  name?: string
+  folderName?: string
+  index?: number
+  type?: string
+  status?: string
+  schedule?: string
+  runNum?: number
+  jsScriptSettingsObject?: Record<string, Value>
+}
+type GroupJson = { projects?: Project[] }
+type LayoutItem = {
+  type?: string
+  name?: string
+  label?: string
+  default?: Value | string[] | boolean
+  options?: Array<
+    string | { label?: string; name?: string; text?: string; key?: string; value?: string }
+  >
+}
+type Source = { value: string; label: string; options: Option[] }
+
+/**
+ * 配置组 / 脚本 / 路径 / 录制的项目编辑面板：对齐 v5.10.0-beta.1
+ * `BettergiGroupProjectEditor.vue` + `BettergiGroupProjectBody.vue`，
+ * 项目行可拖拽排序、双击打开「脚本配置 / 说明」弹窗。
+ */
+const props = defineProps<{
+  editor: UserActions
+  row: Entry
+  /** 读写键（实例名：首实例=基名，其余=基名-uid） */
+  name: string
+  catalogs: Catalogs
+  disabled: boolean
+  t: (key: string) => string
+}>()
+
+const { get, post, runOperation } = props.editor
+/** 模板内直接调用（词表前缀由页面翻译函数补全） */
+const t = props.t
+const disabled = computed(() => props.disabled)
+
+const group = ref<GroupJson>()
+const loadError = ref('')
+const loading = ref(false)
+const kind = ref('js')
+const pick = ref<string>()
+const editing = ref<number>()
+const modalOpen = ref(false)
+const modalLoading = ref(false)
+const modalSaving = ref(false)
+const modalTab = ref('config')
+const modalTitle = ref('')
+const layout = ref<LayoutItem[]>([])
+const readme = ref('')
+const values = ref<Record<string, Value>>({})
+const selected = ref<Set<number>>(new Set())
+const anchor = ref(-1)
+
+type Row = Project & { rowUid: number }
+let rowSeq = 0
+const rows = ref<Row[]>([])
+
+const editable = computed(() => !props.disabled)
+
+/** 地图追踪目录树 → 可加入配置组的路径候选（value 为相对路径）。 */
+function flattenPathing(nodes: PathingTreeNode[]): Option[] {
+  return nodes.flatMap(node => [
+    ...node.files.map(file => ({ value: file, label: pathingDisplayName(file) })),
+    ...flattenPathing(node.children),
+  ])
+}
+
+const sources = computed<Source[]>(() => [
+  { value: 'js', label: props.t('bettergiGroupKindJs'), options: props.catalogs.jsScripts.value },
+  {
+    value: 'pathing',
+    label: props.t('bettergiGroupKindPathing'),
+    options: flattenPathing(props.catalogs.pathingTreeData.value),
+  },
+  {
+    value: 'keymouse',
+    label: props.t('bettergiGroupKindKeyMouse'),
+    options: props.catalogs.keyMouseScripts.value,
+  },
+])
+
+const sourceOptions = computed(() =>
+  sources.value.map(source => ({ value: source.value, label: source.label }))
+)
+const projectOptions = computed(
+  () => sources.value.find(source => source.value === kind.value)?.options ?? []
+)
+const standalone = computed(
+  () => (props.row.kind === 'js' || props.row.kind === 'pathing') && !group.value?.projects
+)
+
+function makeRow(project: Project): Row {
+  return { ...project, rowUid: ++rowSeq }
+}
+
+function makeProject(sourceKind: string, value: string): Project {
+  const segments = value.split('/')
+  const file = segments.pop() ?? value
+  const label = sources.value
+    .find(source => source.value === sourceKind)
+    ?.options.find(option => option.value === value)?.label
+  return {
+    type: sourceKind === 'js' ? 'Javascript' : sourceKind === 'keymouse' ? 'KeyMouse' : 'Pathing',
+    name: sourceKind === 'pathing' ? `${file}.json` : (label ?? value),
+    folderName: sourceKind === 'pathing' ? segments.join('/') : value,
+    status: 'Enabled',
+    schedule: 'Daily',
+    runNum: 1,
+    jsScriptSettingsObject: {},
+  }
+}
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  group.value = undefined
+  rows.value = []
+  selected.value = new Set()
+  anchor.value = -1
+  editing.value = undefined
+  modalOpen.value = false
+  try {
+    const result = await get<{ data: GroupJson }>('script-group/detail', { name: props.name })
+    group.value = result.data
+  } catch (cause) {
+    // JS / 路径 / 录制 尚无 per-user 副本：合成为单项目配置组，便于继续追加脚本
+    if (cause instanceof RequestError && cause.code === 404 && props.row.kind !== 'scriptgroup') {
+      group.value = { projects: [makeProject(props.row.kind, props.row.name)] }
+    } else {
+      loadError.value = String(cause)
+    }
+  } finally {
+    loading.value = false
+    rows.value = (group.value?.projects ?? []).map(makeRow)
+  }
+}
+
+watch(() => `${props.row.kind}:${props.name}`, () => void load(), { immediate: true })
+
+/** 落库：整份配置组 json（projects 顺序 + 各项目设置）写 per-user 副本。 */
+async function persist(next: Row[]): Promise<boolean> {
+  let saved = false
+  await runOperation(async () => {
+    const body = next.map((row, index) => {
+      const { rowUid: _dropped, ...rest } = row
+      void _dropped
+      return { ...rest, index: index + 1 }
+    })
+    await post('script-group/save', {
+      name: props.name,
+      data: { ...(group.value ?? {}), projects: body },
+    })
+    group.value = { ...(group.value ?? {}), projects: body }
+    rows.value = next
+    saved = true
+  })
+  return saved
+}
+
+function selectRow(row: Row, index: number, event: MouseEvent) {
+  if (!editable.value) return
+  if (event.shiftKey && anchor.value >= 0) {
+    const lo = Math.min(anchor.value, index)
+    const hi = Math.max(anchor.value, index)
+    selected.value = new Set(rows.value.slice(lo, hi + 1).map(item => item.rowUid))
+    return
+  }
+  if (event.ctrlKey || event.metaKey) {
+    anchor.value = index
+    const next = new Set(selected.value)
+    if (next.has(row.rowUid)) next.delete(row.rowUid)
+    else next.add(row.rowUid)
+    selected.value = next
+    return
+  }
+  anchor.value = index
+  selected.value = new Set([row.rowUid])
+}
+
+function choices(item: LayoutItem): Option[] {
+  return (item.options ?? []).map(option => {
+    if (typeof option === 'string') return { value: option, label: option }
+    const label = option.label ?? option.name ?? option.text ?? option.value ?? ''
+    return { label, value: option.value ?? option.key ?? option.name ?? label }
+  })
+}
+
+function field(item: LayoutItem): DragonSettingField {
+  const raw = (item.type ?? '').toLowerCase()
+  let type: DragonSettingField['type'] = 'text'
+  if (
+    ['multi-checkbox', 'multicheckbox', 'multi_select', 'multi-select', 'multiselect'].includes(
+      raw
+    ) ||
+    Array.isArray(item.default)
+  )
+    type = 'multi'
+  else if (
+    ['checkbox', 'switch', 'bool', 'boolean', 'toggle'].includes(raw) ||
+    typeof item.default === 'boolean'
+  )
+    type = 'bool'
+  else if (
+    (item.options?.length ?? 0) > 0 ||
+    ['select', 'dropdown', 'combo', 'combobox', 'radio'].includes(raw)
+  )
+    type = 'select'
+  return {
+    key: item.name ?? '',
+    label: item.label ?? item.name ?? '',
+    type,
+    options: choices(item),
+  }
+}
+
+function truthy(value: unknown): boolean {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  if (typeof value === 'string')
+    return !['', 'false', '0', '否', 'no', 'off'].includes(value.trim().toLowerCase())
+  return Boolean(value)
+}
+
+function layoutValue(item: LayoutItem): Value {
+  const name = item.name ?? ''
+  const raw = values.value[name] ?? (item.default as Value)
+  if (field(item).type === 'bool' && typeof raw === 'string') return truthy(raw)
+  if (Array.isArray(raw)) return raw.map(String)
+  return raw
+}
+
+function setValue(name: string | undefined, value: Value) {
+  if (!name) return
+  values.value = { ...values.value, [name]: value }
+}
+
+async function openProject(at: number) {
+  if (!editable.value) return
+  const project = rows.value[at]
+  editing.value = at
+  modalTitle.value = project.name ?? project.folderName ?? props.name
+  modalTab.value = 'config'
+  layout.value = []
+  readme.value = ''
+  values.value = { ...(project.jsScriptSettingsObject ?? {}) }
+  modalOpen.value = true
+  if (project.type !== 'Javascript' || !project.folderName) return
+  modalLoading.value = true
+  try {
+    const query = { folder: project.folderName }
+    const [definitions, documentation] = await Promise.all([
+      get<{ data: LayoutItem[] }>('script-settings-ui', query),
+      get<{ data: string }>('script-readme', query),
+    ])
+    layout.value = definitions.data
+    readme.value = documentation.data
+  } finally {
+    modalLoading.value = false
+  }
+}
+
+async function saveProject() {
+  const at = editing.value
+  if (at === undefined) return
+  modalSaving.value = true
+  try {
+    const next = rows.value.map((row, index) =>
+      index === at ? { ...row, jsScriptSettingsObject: { ...values.value } } : row
+    )
+    if (await persist(next)) modalOpen.value = false
+  } finally {
+    modalSaving.value = false
+  }
+}
+
+function addProject() {
+  const value = pick.value
+  if (!value) return
+  pick.value = undefined
+  void persist([...rows.value, makeRow(makeProject(kind.value, value))])
+}
+
+function addProjects(items: Project[]) {
+  if (!items.length) return
+  void persist([...rows.value, ...items.map(makeRow)])
+}
+
+function removeSelected() {
+  if (!selected.value.size) return
+  const next = rows.value.filter(row => !selected.value.has(row.rowUid))
+  selected.value = new Set()
+  void persist(next)
+}
+
+function clearProjects() {
+  selected.value = new Set()
+  void persist([])
+}
+
+const sortable = computed(() => editable.value && rows.value.length > 1)
+const dragModel = computed({
+  get: () => rows.value,
+  set: (next: Row[]) => void persist(next),
+})
+
+function toggleStatus(at: number, checked: boolean) {
+  void persist(
+    rows.value.map((row, index) =>
+      index === at ? { ...row, status: checked ? 'Enabled' : 'Disabled' } : row
+    )
+  )
+}
+
+/** 供父级「添加脚本到配置组」流程调用。 */
+defineExpose({ addProjects })
+</script>
+
+<template>
+  <div class="bgi-project-shell">
+    <div v-if="editable" class="bgi-project-toolbar">
+      <a-space size="small">
+        <a-button size="small" danger :disabled="!selected.size" @click="removeSelected">
+          <template #icon><DeleteOutlined /></template>
+          {{ t('bettergiProjectRemoveScript') }}
+        </a-button>
+        <a-button size="small" danger :disabled="!rows.length || standalone" @click="clearProjects">
+          <template #icon><ClearOutlined /></template>
+          {{ t('bettergiProjectClearScript') }}
+        </a-button>
+      </a-space>
+      <span class="bgi-project-toolbar-tip">
+        {{ standalone ? t('bettergiProjectStandaloneTip') : t('bettergiProjectToolbarTip') }}
+      </span>
+    </div>
+
+    <a-row v-if="editable" :gutter="[12, 12]" align="bottom">
+      <a-col :xs="24" :sm="8">
+        <a-form-item :label="t('source')">
+          <a-select
+            v-model:value="kind"
+            size="large"
+            :options="sourceOptions"
+            :disabled="disabled"
+            @change="pick = undefined"
+          />
+        </a-form-item>
+      </a-col>
+      <a-col :xs="24" :sm="11">
+        <a-form-item :label="t('project')">
+          <a-select
+            v-model:value="pick"
+            size="large"
+            show-search
+            allow-clear
+            option-filter-prop="label"
+            :placeholder="t('choose')"
+            :options="projectOptions"
+            :disabled="disabled"
+          />
+        </a-form-item>
+      </a-col>
+      <a-col :xs="24" :sm="5">
+        <a-form-item label=" ">
+          <a-button
+            type="primary"
+            size="large"
+            block
+            :disabled="disabled || !pick"
+            @click="addProject"
+          >
+            <template #icon><PlusOutlined /></template>
+            {{ t('add') }}
+          </a-button>
+        </a-form-item>
+      </a-col>
+    </a-row>
+
+    <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
+
+    <a-spin v-else :spinning="loading" size="small">
+      <NoData v-if="!rows.length" :description="t('bettergiProjectEmpty')" />
+      <draggable
+        v-else
+        v-model="dragModel"
+        item-key="rowUid"
+        handle=".bgi-project-drag-area"
+        :animation="200"
+        :disabled="!sortable"
+        ghost-class="bgi-project-ghost"
+        chosen-class="bgi-project-chosen"
+        class="bgi-project-list"
+      >
+        <template #item="{ element, index }: { element: Row; index: number }">
+          <div
+            class="bgi-project-row"
+            :class="{
+              'bgi-project-row-selected': selected.has(element.rowUid),
+              'bgi-project-row-disabled': element.status === 'Disabled',
+            }"
+            @click="selectRow(element, index, $event)"
+            @dblclick.stop="openProject(index)"
+          >
+            <div class="bgi-project-drag-area">
+              <HolderOutlined v-if="sortable" class="bgi-project-drag-handle" aria-hidden="true" />
+              <span class="bgi-project-name">{{ element.name || element.folderName || '—' }}</span>
+              <span v-if="element.folderName" class="bgi-project-folder">
+                {{ element.folderName }}
+              </span>
+            </div>
+            <a-space size="small" @click.stop>
+              <a-checkbox
+                :checked="element.status !== 'Disabled'"
+                :disabled="disabled"
+                @change="
+                  (event: { target: { checked: boolean } }) =>
+                    toggleStatus(index, event.target.checked)
+                "
+              />
+              <CheckCircleFilled
+                v-if="selected.has(element.rowUid)"
+                class="bgi-project-selected-icon"
+              />
+            </a-space>
+          </div>
+        </template>
+      </draggable>
+
+      <p v-if="rows.length && !standalone" class="bgi-project-tip">
+        {{ t('bettergiProjectListTip') }}
+      </p>
+    </a-spin>
+
+    <a-modal
+      v-model:open="modalOpen"
+      :title="modalTitle"
+      :ok-text="t('bettergiProjectSettingsSave')"
+      :cancel-text="t('cancel')"
+      :confirm-loading="modalSaving"
+      :width="860"
+      :z-index="1100"
+      wrap-class-name="bgi-project-zoom-modal"
+      @ok="saveProject"
+    >
+      <a-tabs v-model:activeKey="modalTab" size="small">
+        <a-tab-pane key="config" :tab="t('bettergiProjectConfigTab')">
+          <a-spin :spinning="modalLoading" size="small">
+            <div v-if="layout.length" class="bgi-project-settings-fields">
+              <template v-for="(item, index) in layout" :key="item.name || index">
+                <div
+                  v-if="['separator', 'section', 'divider'].includes((item.type ?? '').toLowerCase())"
+                  class="bgi-project-separator"
+                  :class="{ 'bgi-project-separator-first': index === 0 }"
+                >
+                  {{ item.label }}
+                </div>
+                <div v-else-if="item.name" class="bgi-project-setting-row">
+                  <span class="bgi-project-setting-label">{{ item.label || item.name }}</span>
+                  <SettingInput
+                    :editor="editor"
+                    :field="field(item)"
+                    :value="layoutValue(item)"
+                    :options="choices(item)"
+                    :disabled="disabled"
+                    @change="setValue(item.name, $event)"
+                  />
+                </div>
+              </template>
+            </div>
+            <NoData v-else :description="t('bettergiProjectNoSettingsFile')" />
+          </a-spin>
+        </a-tab-pane>
+        <a-tab-pane key="readme" :tab="t('bettergiProjectReadmeTab')">
+          <div v-if="readme" class="bgi-project-readme">
+            <pre>{{ readme }}</pre>
+          </div>
+          <NoData v-else :description="t('bettergiProjectReadmeEmpty')" />
+        </a-tab-pane>
+      </a-tabs>
+    </a-modal>
+  </div>
+</template>
+
+<style scoped>
+.bgi-project-selected-icon {
+  color: var(--ant-color-primary);
+  font-size: 15px;
+}
+
+/* 放大弹窗内由弹窗体滚动，项目列表不再产生第二条滚动条 */
+:global(.bgi-project-zoom-modal .bgi-project-list) {
+  max-height: none;
+  overflow-y: visible;
+}
+</style>

@@ -1,4 +1,4 @@
-"""验证 BetterGI 三层编辑块、原生前端产物挂载和分发包。"""
+"""验证 BetterGI 全页前端产物挂载和分发包。"""
 
 import asyncio
 from pathlib import Path
@@ -13,7 +13,6 @@ from app.config import ConfigCollection, config_manager
 from app.core import Config, Plugin
 from app.core.i18n import I18nManager
 from app.models.config import PluginRecord, PluginRegistryCollection
-from app.models.schema import DeclarativeBlockOut, HostBlockOut, PluginBlockOut
 from app.plugin.calls import CallGate
 from app.plugin.frontend import MountedFrontend
 from app.plugin.http import HttpRegistry
@@ -48,12 +47,17 @@ async def mount_frontend(monkeypatch):
 
     gate = CallGate()
     monkeypatch.setitem(Plugin._calls, record.uid, gate)
-    frontend = MountedFrontend.load(
-        PACKAGE, NAME, "BetterGI", None, gate, block_pages={"user"}
-    )
+    frontend = MountedFrontend.load(PACKAGE, NAME, "BetterGI", None, gate)
     assert frontend is not None
     assert frontend.diagnostics == []
-    assert frontend.block_pages == {"user"}
+    assert frontend.block_pages == frozenset()
+    assert [
+        (binding.surface, binding.scriptType, binding.page)
+        for binding in frontend.bindings
+    ] == [
+        ("script", "BetterGI", "script"),
+        ("user", "BetterGI", "user"),
+    ]
 
     app = FastAPI()
     app.include_router(plugin_router)
@@ -113,22 +117,28 @@ async def test_built_panel_served_for_native_mount(monkeypatch):
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
-        page_info = frontend.pages["user"]["web"]
-        assert page_info.panelApi == 2
-        assert page_info.entry == "user.js"
-        assert page_info.styles == ["user.css"]
+        script_page = frontend.pages["script"]["web"]
+        assert script_page.panelApi == 2
+        assert script_page.entry == "script.js"
+        assert script_page.styles == ["script.css"]
 
-        js_resp = await client.get(f"{root}/user.js")
-        assert js_resp.status_code == 200
-        assert js_resp.headers["Content-Type"].startswith("text/javascript")
-        assert js_resp.headers["X-Content-Type-Options"] == "nosniff"
-        assert "__AUTO_MAS_PLUGIN_MODULE__" in js_resp.text
-        assert "__AUTO_MAS_HOST__" in js_resp.text
+        user_page = frontend.pages["user"]["web"]
+        assert user_page.panelApi == 2
+        assert user_page.entry == "user.js"
+        assert user_page.styles == ["user.css"]
 
-        css_resp = await client.get(f"{root}/user.css")
-        assert css_resp.status_code == 200
-        assert css_resp.headers["Content-Type"].startswith("text/css")
-        assert css_resp.headers["X-Content-Type-Options"] == "nosniff"
+        for entry, style in (("script.js", "script.css"), ("user.js", "user.css")):
+            js_resp = await client.get(f"{root}/{entry}")
+            assert js_resp.status_code == 200
+            assert js_resp.headers["Content-Type"].startswith("text/javascript")
+            assert js_resp.headers["X-Content-Type-Options"] == "nosniff"
+            assert "__AUTO_MAS_PLUGIN_MODULE__" in js_resp.text
+            assert "__AUTO_MAS_HOST__" in js_resp.text
+
+            css_resp = await client.get(f"{root}/{style}")
+            assert css_resp.status_code == 200
+            assert css_resp.headers["Content-Type"].startswith("text/css")
+            assert css_resp.headers["X-Content-Type-Options"] == "nosniff"
 
     manager = I18nManager(Config.resource_path / "i18n")
     manager.set_package_roots({NAME: PACKAGE})
@@ -161,27 +171,17 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
     )
     (root / "默认配置.json").write_text("{}", encoding="utf-8")
 
-    assert config_editor_context(script).blocks == [
-        DeclarativeBlockOut(groups=["Info"]),
-        HostBlockOut(name="game_binding"),
-        DeclarativeBlockOut(groups=["Run", "Game", "Update"]),
-    ]
+    script_ui = config_editor_context(script)
+    assert script_ui.blocks is None
+    assert script_ui.frontendSurfaces["script"] == frontend.surface_mount(
+        name=NAME, page="script"
+    )
 
     user_uid, user = await Config.add_user(script_id)
     user_id = str(user_uid)
     ui = config_editor_context(user)
-    assert ui.blocks == [
-        HostBlockOut(name="config_restore"),
-        DeclarativeBlockOut(groups=["action"]),
-        DeclarativeBlockOut(groups=["Info"]),
-        PluginBlockOut(
-            pageId="user",
-            fallbackGroups=["Switch", "Task", "OneDragon"],
-            mount=frontend.surface_mount(name=NAME, page="user"),
-        ),
-        DeclarativeBlockOut(groups=["Notify"]),
-        HostBlockOut(name="webhooks"),
-    ]
+    assert ui.blocks is None
+    assert ui.frontendSurfaces["user"] == frontend.surface_mount(name=NAME, page="user")
     assert [(pool.key, pool.kind) for pool in ui.backupTargets] == [
         ("mas", "user"),
         ("native", "script"),
@@ -265,6 +265,8 @@ def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):
     with ZipFile(wheel) as archive:
         paths = {
             f"{NAME}/ui/manifest.json",
+            f"{NAME}/ui/script.js",
+            f"{NAME}/ui/script.css",
             f"{NAME}/ui/user.js",
             f"{NAME}/ui/user.css",
             *(f"{NAME}/i18n/{locale}.json" for locale in LOCALES),

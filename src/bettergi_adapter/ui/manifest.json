@@ -1,6 +1,13 @@
 {
   "manifestVersion": 1,
   "pages": {
+    "script": {
+      "web": {
+        "entry": "script.js",
+        "panelApi": 2,
+        "styles": ["script.css"]
+      }
+    },
     "user": {
       "web": {
         "entry": "user.js",
@@ -9,5 +16,8 @@
       }
     }
   },
-  "bindings": []
+  "bindings": [
+    {"surface": "script", "scriptType": "BetterGI", "page": "script"},
+    {"surface": "user", "scriptType": "BetterGI", "page": "user"}
+  ]
 }
