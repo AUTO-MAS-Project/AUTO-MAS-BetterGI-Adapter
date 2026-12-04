@@ -211,10 +211,9 @@ async def test_fatal_log_wins_over_group_end(monkeypatch):
 
 
 @pytest.mark.parametrize("submit_plan", [False, True])
-def test_queue_update_keeps_submitted_plan_edits(tmp_path, submit_plan):
-    from bettergi_adapter.api_service import prepare_user_update
+def test_queue_update_keeps_submitted_plan_edits(submit_plan):
+    from bettergi_adapter.api_service import normalize_user_queue
 
-    script = SimpleNamespace(uid=uuid4(), Info=SimpleNamespace(RootPath=str(tmp_path)))
     old = [
         {"uid": "domain", "name": "自动秘境", "settings": {"domainName": "old"}},
         {"uid": "boss", "name": "自动首领讨伐", "settings": {}},
@@ -233,7 +232,7 @@ def test_queue_update_keeps_submitted_plan_edits(tmp_path, submit_plan):
     }
     if submit_plan:
         od["Plan"] = plan([{**old[0], "settings": {"domainName": "new"}}, old[1]])
-    prepare_user_update(script, user, data={"OneDragon": od})
+    normalize_user_queue(user, od)
     steps = json.loads(od["Plan"])["steps"]
     assert [(step["uid"], step["settings"]["domainName"]) for step in steps] == [
         ("domain", "new" if submit_plan else "old")

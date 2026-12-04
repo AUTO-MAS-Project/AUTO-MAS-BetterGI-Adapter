@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
-from auto_mas_core import ScriptEntry, UserEntry
+from auto_mas_core import ScriptEntry, UserEntry, config_manager, ui_visibility
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -58,6 +59,7 @@ from auto_mas_core.host.models_config_shared import (
     none_as,
 )
 from auto_mas_core.host.utils import constants as _utils_constants
+from auto_mas_core.services import run_in_worker
 from pydantic import Field
 
 from .constants import (
@@ -77,7 +79,62 @@ class DesktopSessionRunFields(ConfigGroup):
 class BetterGIUserConfig(UserEntry):
     "BetterGI 账号配置（更好的原神）"
 
-    ui_native_session = "config"
+    @ui_visibility("action.edit_native")
+    def _edit_native_visibility(self) -> UiVisibility:
+        return self.native_config_visibility()
+
+    async def update(self, other: Self, *, check_visibility: bool = True) -> None:
+        """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""
+        if not check_visibility or "Queue" not in other.OneDragon.model_fields_set:
+            async with config_manager.transaction():
+                await super().update(other, check_visibility=check_visibility)
+            return
+
+        from .api_service import normalize_user_queue, prepare_queue_recordings
+        from .tools.one_dragon import write_keymouse_groups
+
+        accounts = self.parent
+        script = accounts.parent if accounts is not None else None
+        if not isinstance(script, BetterGIConfig):
+            raise ValueError("找不到账号所属托管")
+        async with config_manager.transaction():
+            fields = {
+                name: other.OneDragon.__dict__[name]
+                for name in other.OneDragon.model_fields_set
+            }
+            normalize_user_queue(self, fields)
+            patch = other.model_copy(
+                update={"OneDragon": type(other.OneDragon).model_validate(fields)}
+            )
+            await super().update(patch, check_visibility=check_visibility)
+            root = script.Info.RootPath
+            if root is not None:
+                queue = self.OneDragon.Queue
+
+                async def prepare_recordings() -> None:
+                    if self.deleted or self.OneDragon.Queue != queue:
+                        return
+                    recordings = await run_in_worker(
+                        partial(
+                            prepare_queue_recordings,
+                            root,
+                            str(script.uid),
+                            str(self.uid),
+                            queue,
+                        )
+                    )
+                    if recordings:
+                        async with config_manager.execution_gate():
+                            if (
+                                not self.deleted
+                                and self.OneDragon.Queue == queue
+                                and script.Info.RootPath == root
+                            ):
+                                await run_in_worker(
+                                    partial(write_keymouse_groups, recordings)
+                                )
+
+                config_manager.on_commit(prepare_recordings)
 
     class DataFields(AccountRunFields, AccountRunStatusFields): ...
 
