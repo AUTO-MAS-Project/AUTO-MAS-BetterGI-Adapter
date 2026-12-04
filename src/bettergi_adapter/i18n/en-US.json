@@ -420,5 +420,9 @@
   "plugins.bettergi_adapter.panel.editor.bettergiPushLogSummary": "Summary",
   "plugins.bettergi_adapter.panel.editor.bettergiMasConfigHowTo": "MAS writes the task configuration into the account's independent BetterGI configuration",
   "plugins.bettergi_adapter.panel.editor.bettergiMasConfigHowTo2": "Changes to the queue, teams and task settings here take effect immediately without opening BetterGI; switch to Native to let BetterGI manage them instead.",
-  "plugins.bettergi_adapter.panel.editor.bettergiConfigure": "Configure BetterGI"
+  "plugins.bettergi_adapter.panel.editor.bettergiConfigure": "Configure BetterGI",
+  "plugins.bettergi_adapter.scripts.type.BetterGI": "BetterGI",
+  "plugins.bettergi_adapter.scripts.create.typeDesc.BetterGI": "Genshin OneDragon automation script (BetterGI)",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamEmpty": "No teams yet. Click \"Add team\" to start.",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamSceneDomainEmpty": "Failed to load the domain catalog. Click \"Reload\" to retry"
 }
