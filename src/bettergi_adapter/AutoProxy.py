@@ -1429,11 +1429,15 @@ class AutoProxyTask(AutoProxyWorker):
         failure_reason = "执行层未正常结束"
 
         last_activity = time.monotonic()
+        seen_lines = 0
 
         async def on_log(log_content: list[str], latest_time: datetime) -> None:
-            nonlocal last_activity, step_failed, partial_failed, done_groups
+            nonlocal last_activity, seen_lines, step_failed, partial_failed, done_groups
             nonlocal failure_reason
-            last_activity = time.monotonic()
+            # LogMonitor 累计日志行，文件轮转时也保留；空回调不代表还有输出。
+            if len(log_content) > seen_lines:
+                seen_lines = len(log_content)
+                last_activity = time.monotonic()
             log = "".join(log_content)
             # 与原生一条龙的 check_log 同构：把执行层日志写进本次运行记录，
             # 历史日志、统计通知与掉落统计都从这条记录取数据

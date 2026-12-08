@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import json
 import threading
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -176,17 +177,47 @@ async def test_bound_client_starts_without_login(method, monkeypatch):
     worker._ensure_user_game_running.assert_awaited_once_with("bound-game.exe")
 
 
-async def test_fatal_log_wins_over_group_end(monkeypatch):
+@pytest.mark.parametrize("scenario", ["fatal", "unchanged", "growing"])
+async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, scenario):
     mod = importlib.import_module("bettergi_adapter.AutoProxy")
+    tick = 0
+    lines = ["execution started\n"]
+    log_time = datetime.now(timezone.utc)
+    callback = None
+
+    async def wait_for(wait, *, timeout):
+        nonlocal tick
+        wait.close()
+        tick += 60
+        if tick == 360:
+            lines.append('配置组 "group" 执行结束')
+        elif scenario == "growing":
+            lines.append("execution running\n")
+        await callback(lines, log_time)
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: tick))
+    monkeypatch.setattr(
+        mod,
+        "asyncio",
+        SimpleNamespace(
+            Event=asyncio.Event,
+            TimeoutError=asyncio.TimeoutError,
+            sleep=AsyncMock(),
+            wait_for=wait_for,
+        ),
+    )
 
     class Monitor:
         def __init__(self, time_range, time_format, callback):
             self.callback = callback
 
         async def start_monitor_file(self, path, start):
-            await self.callback(
-                ["MAS_PLAN_FAIL: test", '配置组 "group" 执行结束'], start
-            )
+            nonlocal callback
+            callback = self.callback
+            if scenario == "fatal":
+                lines.extend(["MAS_PLAN_FAIL: test\n", '配置组 "group" 执行结束'])
+            await callback(lines, log_time)
 
         async def stop(self):
             pass
@@ -206,8 +237,17 @@ async def test_fatal_log_wins_over_group_end(monkeypatch):
     worker.kill_managed_process = AsyncMock(return_value=True)
     worker.bettergi_process_manager = SimpleNamespace(open_process=AsyncMock())
     worker._push_dispatch_log = AsyncMock()
-    assert not await worker._run_execution_layer()
-    assert "致命" in log.set_state.await_args.kwargs["status"]
+    worker._bgi_alive = AsyncMock(return_value=True)
+    assert await worker._run_execution_layer() is (scenario == "growing")
+    status = log.set_state.await_args.kwargs["status"]
+    if scenario == "unchanged":
+        assert tick == 300
+        assert "空闲超时" in status
+    elif scenario == "growing":
+        assert tick == 360
+        assert status == "Success!"
+    else:
+        assert "致命" in status
 
 
 @pytest.mark.parametrize("submit_plan", [False, True])
