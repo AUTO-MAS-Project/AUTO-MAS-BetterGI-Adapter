@@ -224,51 +224,43 @@ async function refresh() {
             <div class="bettergi-weekly-rows">
               <div v-for="row in section.weeklyRows ?? []" :key="row.uid" class="bettergi-weekly-row">
                 <span class="bettergi-weekly-row-label">{{ t(row.label) }}</span>
-                <a-row :gutter="[12, 12]" align="middle">
-                  <a-col :xs="24" :sm="12" :md="6">
-                    <SettingInput
-                      :editor="editor"
-                      :field="weeklyField(row.partyKey, 'bettergiColParty', 'text')"
-                      :value="data.dragon?.[row.partyKey]"
-                      :disabled="disabled || !sectionEnabled(section)"
-                      @change="write(weeklyField(row.partyKey, '', 'text'), $event)"
-                    />
-                  </a-col>
-                  <a-col :xs="24" :sm="12" :md="6">
-                    <SettingInput
-                      :editor="editor"
-                      :field="weeklyField(row.strategyKey, 'bettergiColStrategy', 'strategy')"
-                      :value="data.dragon?.[row.strategyKey]"
-                      :options="strategies"
-                      :disabled="disabled || !sectionEnabled(section)"
-                      @change="write(weeklyField(row.strategyKey, '', 'strategy'), $event)"
-                    />
-                  </a-col>
-                  <a-col :xs="24" :sm="12" :md="6">
-                    <SettingInput
-                      :editor="editor"
-                      :field="weeklyField(row.domainKey, 'bettergiColDomain', 'select')"
-                      :value="domainValue(row)"
-                      :options="domainOptions"
-                      :disabled="disabled || !sectionEnabled(section)"
-                      @change="
-                        writeRelated(weeklyField(row.domainKey, '', 'select'), $event, {
-                          [row.rewardKey]: '0',
-                        })
-                      "
-                    />
-                  </a-col>
-                  <a-col :xs="24" :sm="12" :md="6">
-                    <SettingInput
-                      :editor="editor"
-                      :field="weeklyField(row.rewardKey, 'bettergiColReward', 'select')"
-                      :value="String(data.dragon?.[row.rewardKey] || '0')"
-                      :options="rewards(row)"
-                      :disabled="disabled || !sectionEnabled(section) || !rewardEnabled(row)"
-                      @change="write(weeklyField(row.rewardKey, '', 'select'), $event)"
-                    />
-                  </a-col>
-                </a-row>
+                <div class="bettergi-weekly-grid">
+                  <SettingInput
+                    :editor="editor"
+                    :field="weeklyField(row.partyKey, 'bettergiColParty', 'text')"
+                    :value="data.dragon?.[row.partyKey]"
+                    :disabled="disabled || !sectionEnabled(section)"
+                    @change="write(weeklyField(row.partyKey, '', 'text'), $event)"
+                  />
+                  <SettingInput
+                    :editor="editor"
+                    :field="weeklyField(row.strategyKey, 'bettergiColStrategy', 'strategy')"
+                    :value="data.dragon?.[row.strategyKey]"
+                    :options="strategies"
+                    :disabled="disabled || !sectionEnabled(section)"
+                    @change="write(weeklyField(row.strategyKey, '', 'strategy'), $event)"
+                  />
+                  <SettingInput
+                    :editor="editor"
+                    :field="weeklyField(row.domainKey, 'bettergiColDomain', 'select')"
+                    :value="domainValue(row)"
+                    :options="domainOptions"
+                    :disabled="disabled || !sectionEnabled(section)"
+                    @change="
+                      writeRelated(weeklyField(row.domainKey, '', 'select'), $event, {
+                        [row.rewardKey]: '0',
+                      })
+                    "
+                  />
+                  <SettingInput
+                    :editor="editor"
+                    :field="weeklyField(row.rewardKey, 'bettergiColReward', 'select')"
+                    :value="String(data.dragon?.[row.rewardKey] || '0')"
+                    :options="rewards(row)"
+                    :disabled="disabled || !sectionEnabled(section) || !rewardEnabled(row)"
+                    @change="write(weeklyField(row.rewardKey, '', 'select'), $event)"
+                  />
+                </div>
                 <a-row v-if="row.runKey" :gutter="[12, 0]">
                   <a-col :xs="24">
                     <SettingInput
@@ -415,6 +407,12 @@ async function refresh() {
   margin-bottom: 8px;
   font-weight: 600;
   color: var(--ant-color-text);
+}
+
+.bettergi-weekly-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 256px), 1fr));
+  gap: 12px;
 }
 
 .bettergi-help-icon {
