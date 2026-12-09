@@ -145,6 +145,7 @@ class BetterGIExpander(UserExpander):
                     root,
                     self.script_config,
                     progress=progress,
+                    installer_progress=self.script_info.set_log,
                 )
             except (script_install.InstallUnsafeError, FluxdownCancelUnconfirmed):
                 point(self, "script_update", state="failed")
