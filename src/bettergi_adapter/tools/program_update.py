@@ -373,9 +373,7 @@ async def _authorize_mirror_download(channel: str, cdk: str) -> dict:
     )
 
 
-def installer_receipt(
-    installer: Path, source: str, channel: str
-) -> dict:
+def installer_receipt(installer: Path, source: str, channel: str) -> dict:
     """仅在完整发行包及安装器已通过校验后生成，不记录鉴权信息。"""
     script_install._reject_link(installer.parent)
     script_install._reject_link(installer)
@@ -425,7 +423,9 @@ def reuse_verified_installer(
         or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)
     ):
         return None
-    if source == "GitHub" and (size != official_size or digest.lower() != official_digest.lower()):
+    if source == "GitHub" and (
+        size != official_size or digest.lower() != official_digest.lower()
+    ):
         return None
     installer = directory / cache / name
     try:
@@ -463,7 +463,9 @@ async def run_installer(
     label = f"{installer.name} @ {root.resolve()}"
     logger.info(f"启动 {label}，临时目录={tempfile.gettempdir()}")
     async with _capture_installer_console(label, on_progress) as output:
-        output_options = {"stdout": output, "stderr": output} if output is not None else {}
+        output_options = (
+            {"stdout": output, "stderr": output} if output is not None else {}
+        )
         process = await create_subprocess(
             str(installer),
             "-S",
@@ -472,7 +474,8 @@ async def run_installer(
             cwd=str(installer.parent),
             **output_options,
         )
-        logger.info(f"BetterGI 安装器已启动: pid={process.pid}, target={root}")
+        pid = getattr(process, "pid", None)
+        logger.info(f"BetterGI 安装器已启动: pid={pid}, target={root}")
         waiter = asyncio.create_task(process.wait())
         try:
             code = await asyncio.wait_for(asyncio.shield(waiter), timeout=30 * 60)
@@ -500,7 +503,8 @@ async def run_installer(
                     "BetterGI 官方安装器超时时尚未退出，现已结束；已保留安装现场，请手动确认"
                 ) from error
             raise
-        logger.info(f"BetterGI 安装器退出: pid={process.pid}, code={code}, elapsed={asyncio.get_running_loop().time() - started:.1f}s")
+        elapsed = asyncio.get_running_loop().time() - started
+        logger.info(f"BetterGI 安装器退出: pid={pid}, code={code}, elapsed={elapsed:.1f}s")
         if code != 0:
             raise script_install.InstallUnsafeError(
                 "BetterGI 官方安装器失败，已保留安装标记，请重试更新或手动修复"
@@ -573,7 +577,9 @@ async def update_before_run(
                 )
             return unready
     source = "MirrorChyan" if cdk else "GitHub"
-    logger.info(f"BetterGI 更新检查: root={root}, current={current}, target={target}, source={source}")
+    logger.info(
+        f"BetterGI 更新检查: root={root}, current={current}, target={target}, source={source}"
+    )
     installer = await asyncio.to_thread(
         reuse_verified_installer,
         directory,
@@ -659,7 +665,12 @@ async def update_before_run(
             raise script_install.InstallUnsafeError(
                 "BetterGI 下载期间已升级到更高版本，拒绝覆盖或降级"
             )
-    receipt = await asyncio.to_thread(installer_receipt, installer, source, config.Update.Channel)
+    receipt = await asyncio.to_thread(
+        installer_receipt, installer, source, config.Update.Channel
+    )
+    await asyncio.to_thread(assert_idle, root)
+    if read_pending_install(root)[0] != pending_snapshot:
+        raise script_install.InstallUnsafeError("BetterGI 安装记录在校验期间发生变化")
     _utils_io.write_file(marker, {"target": str(target), "verified_installer": receipt})
     installed_snapshot = marker.read_bytes()
     if installer_progress is None:
@@ -669,7 +680,9 @@ async def update_before_run(
     await asyncio.to_thread(assert_idle, root)
     try:
         installed_version = await asyncio.to_thread(read_version, root)
-        logger.info(f"BetterGI 安装后确认: root={root}, target={target}, actual={installed_version}")
+        logger.info(
+            f"BetterGI 安装后确认: root={root}, target={target}, actual={installed_version}"
+        )
         if (
             installed_version != target
             or script_install.read_pe_architecture(root / "BetterGI.exe") != "x86_64"
