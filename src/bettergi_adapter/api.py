@@ -1181,7 +1181,18 @@ async def get_editor_context(script_id: UUID, user_id: UUID):
 async def start_game_update(script_id: UUID, user_id: UUID):
     _editor_account(script_id, user_id)
     try:
-        task_id = await TaskManager.start_maintenance(str(user_id))
+        from auto_mas_core import TaskMode
+
+        task_id = await TaskManager.start(
+            TaskMode.SCRIPT_CONFIG,
+            {
+                0: {
+                    "uid": str(script_id),
+                    "children": {0: {"uid": str(user_id)}},
+                    "params": {"operation": "update_game"},
+                }
+            },
+        )
     except (ValueError, RuntimeError) as error:
         raise HTTPException(409, str(error)) from error
     return {"taskId": str(task_id)}

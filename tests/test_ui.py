@@ -1,9 +1,15 @@
 """验证 BetterGI 全页前端产物挂载和分发包。"""
 
+import asyncio
 from pathlib import Path
 from shutil import copy2, copytree
+from threading import Event
 from zipfile import ZipFile
 
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+import bettergi_adapter
 from app.api import plugin_router
 from app.api._config_editors import config_editor_context
 from app.api.scripts import router as scripts_router
@@ -15,10 +21,7 @@ from app.plugin.calls import CallGate
 from app.plugin.frontend import MountedFrontend
 from app.plugin.http import HttpRegistry
 from app.plugin.types import PluginState
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-
-import bettergi_adapter
+from bettergi_adapter import api_service
 from bettergi_adapter.config import BetterGIConfig
 from bettergi_adapter.plugin import Plugin as Adapter
 
@@ -64,6 +67,48 @@ async def mount_frontend(monkeypatch):
     http.bind_app(app)
     http.mount(NAME, [], router=Adapter.api_router, frontend=frontend, gate=gate)
     return app, frontend
+
+
+async def test_recording_preparation_cannot_recreate_deleted_account_data(
+    monkeypatch, tmp_path
+):
+    scripts = ConfigCollection.build(BetterGIConfig)
+    await scripts.activate()
+    monkeypatch.setattr(Config, "ScriptConfig", scripts)
+    monkeypatch.setitem(config_manager._collections, "ScriptConfig", scripts)
+    await mount_frontend(monkeypatch)
+    installation = tmp_path.with_name(f"{tmp_path.name}-installation")
+    installation.mkdir()
+    (installation / "BetterGI.exe").touch()
+    script_uid, _ = await Config.add_script(
+        "BetterGI", payload={"Info": {"RootPath": str(installation)}}
+    )
+    script_id = str(script_uid)
+    user_uid, user = await Config.add_user(script_id)
+    user_id = str(user_uid)
+    directory = Config.data_path / script_id / user_id
+    directory.mkdir(parents=True)
+    scan_started, scanning_done = Event(), Event()
+
+    def prepare(*_args):
+        scan_started.set()
+        assert scanning_done.wait(5)
+        return {directory / "late-recording.json": {"test": True}}
+
+    monkeypatch.setattr(api_service, "prepare_queue_recordings", prepare)
+    editing = asyncio.create_task(
+        Config.update_user(
+            script_id, user_id, {"OneDragon": {"Queue": '[{"name":"recording"}]'}}
+        )
+    )
+    try:
+        assert await asyncio.to_thread(scan_started.wait, 5)
+        await Config.del_user(script_id, user_id)
+        assert user.deleted and not directory.exists()
+    finally:
+        scanning_done.set()
+        await editing
+    assert not directory.exists()
 
 
 async def test_built_panel_served_for_native_mount(monkeypatch):
@@ -141,7 +186,10 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         ("mas", "user"),
         ("native", "script"),
     ]
-    assert ui.nativeSession == "config"
+    assert any(
+        hint["field"] == "edit_native" and hint["editable"]
+        for hint in user._get_ui_hints()["action"]
+    )
     for pool in ui.backupTargets:
         assert (await Config.list_config_backups(script_id, user_id, pool.key))[
             "items"

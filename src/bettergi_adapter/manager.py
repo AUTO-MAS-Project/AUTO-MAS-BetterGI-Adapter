@@ -45,10 +45,12 @@ logger = get_logger("BetterGI 调度器")
 class BetterGIExpander(UserExpander):
     """在共享的安装目录锁内，逐账号运行 BetterGI。"""
 
-    maintenance = False
-
-    def __init__(self, script, config):
-        super().__init__(script, config)
+    def __init__(self, script, config, *, device=None):
+        super().__init__(script, config, device=device)
+        self._manual_update = (
+            self.task_info.mode == TaskMode.SCRIPT_CONFIG
+            and self.context.params.get("operation") == "update_game"
+        )
         self._install_access = ExitStack()
         self._program_update_prepared = False
         self._update_root = None
@@ -64,14 +66,14 @@ class BetterGIExpander(UserExpander):
 
     async def prepare(self):
         root = self.script_config.Info.RootPath
-        if self.task_info.mode != TaskMode.AUTO_PROXY and not self.maintenance:
+        if self.task_info.mode != TaskMode.AUTO_PROXY and not self._manual_update:
             if root is None or not (root / _BGI_REL_EXE).is_file():
                 raise ValueError("请先设置有效的 BetterGI 脚本路径")
         if root is not None:
             self._install_access.enter_context(script_install.installation_access(root))
             self._update_root = root
             program_update.recover_update_notice(root)
-            if self.maintenance:
+            if self._manual_update:
                 await program_update.confirm_safe_game_update(root)
                 return
             if self.task_info.mode != TaskMode.AUTO_PROXY:
@@ -79,17 +81,17 @@ class BetterGIExpander(UserExpander):
             with suppress(Exception):
                 archive_native_backup(root)
 
-    def build_worker(self, user, config):
-        if self.maintenance:
+    def build_worker(self, user, config, *, device=None):
+        if self._manual_update:
             if config is None:
                 raise ValueError("更新任务需要指定账号，请刷新后重试")
-            return BetterGIUpdateTask(self, user, config)
+            return BetterGIUpdateTask(self, user, config, device=None)
         worker = {
             TaskMode.AUTO_PROXY: AutoProxyTask,
             TaskMode.SCRIPT_CONFIG: ScriptConfigTask,
             TaskMode.SCRIPT_VIEW: ScriptViewTask,
         }[self.task_info.mode]
-        return worker(self, user, config)
+        return worker(self, user, config, device=device)
 
     async def spawn(self, child):
         if isinstance(child, AutoProxyTask):
@@ -256,9 +258,3 @@ class BetterGIExpander(UserExpander):
                 )
             )
         return _node_report.render_user_result_text(_report_rows)
-
-
-class BetterGIUpdateExpander(BetterGIExpander):
-    """账号页手动更新，使用同一安装锁和当前目标账号。"""
-
-    maintenance = True
