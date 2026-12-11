@@ -56,14 +56,19 @@ function clickTab(text: string) {
   return Boolean(tab)
 }
 
+/** 按显示名点队列行（内置组是全名：自动秘境 / 自动地脉花…，不要按下标点）。 */
+function clickRow(label: string) {
+  const row = [...document.querySelectorAll('.group-row')].find(node => node.textContent?.includes(label))
+  ;(row as HTMLElement | undefined)?.click()
+  return Boolean(row)
+}
+
 async function runScene() {
   await wait(500)
   if (scene === 'settings') {
-    const rows = document.querySelectorAll('.group-row')
-    ;(rows[3] as HTMLElement | undefined)?.click()
+    clickRow('自动秘境')
   } else if (scene === 'addscripts') {
-    const rows = document.querySelectorAll('.group-row')
-    ;(rows[8] as HTMLElement | undefined)?.click()
+    clickRow('AAA狗粮批发')
     await wait(900)
     clickByText('添加脚本')
   } else if (scene === 'add') {
@@ -71,9 +76,20 @@ async function runScene() {
   } else if (scene === 'team') {
     const row = document.querySelector('.bgi-team-row') as HTMLElement | undefined
     ;(row?.querySelector('button') as HTMLElement | undefined)?.click()
+  } else if (scene === 'leyline' || scene === 'leyline-daily') {
+    clickRow('自动地脉花')
+    await wait(800)
+    clickTab(scene === 'leyline' ? '每周地脉花' : '每日地脉花')
+    if (scene === 'leyline-daily') {
+      // 每日 / 每周互斥：打开每日那一栏的开关，表格才可用
+      await wait(400)
+      const toggle = document.querySelector(
+        '.bettergi-settings-pane .ant-tabs-tabpane-active .bettergi-weekly-top .ant-switch'
+      ) as HTMLElement | undefined
+      toggle?.click()
+    }
   } else if (scene === 'reward') {
-    const rows = document.querySelectorAll('.group-row')
-    ;(rows[3] as HTMLElement | undefined)?.click()
+    clickRow('自动秘境')
     await wait(700)
     clickTab('每周秘境')
     await wait(600)
@@ -84,19 +100,16 @@ async function runScene() {
   } else if (scene === 'projects') {
     document.querySelector('.bgi-project-toolbar')?.scrollIntoView({ block: 'start' })
   } else if (scene === 'strategy') {
-    const rows = document.querySelectorAll('.group-row')
-    ;(rows[3] as HTMLElement | undefined)?.click()
+    clickRow('自动秘境')
     await wait(700)
     const hit = document.querySelector('.bgi-picker-hit') as HTMLElement | undefined
     hit?.click()
   } else if (scene === 'zoom') {
-    const rows = document.querySelectorAll('.group-row')
-    ;(rows[3] as HTMLElement | undefined)?.click()
+    clickRow('自动秘境')
     await wait(700)
     clickByText('放大')
   } else if (scene === 'weekly') {
-    const rows = document.querySelectorAll('.group-row')
-    ;(rows[3] as HTMLElement | undefined)?.click()
+    clickRow('自动秘境')
     await wait(600)
     clickTab('每周秘境')
   } else if (scene === 'domainpicker') {

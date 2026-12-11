@@ -156,6 +156,48 @@ function clearWeeklyTable(section: DragonSettingSection) {
   }
 }
 
+/**
+ * 「按行给字段」的表（地脉花的每日/每周）：行内字段的 key 每行都不同
+ * （LeyLineMondayTeam / LeyLineTuesdayTeam…），但 **label 相同**，所以列按 label 归并，
+ * 单元格再用 label 从该行取字段。缺列的行（默认行没有「执行」）自然留空。
+ */
+type FieldTableRow = { uid: string; label: string; fields: Record<string, DragonSettingField> }
+type FieldTableColumn = { key: string; title: string; type: DragonSettingField['type']; width: number }
+
+function fieldTableRows(section: DragonSettingSection): FieldTableRow[] {
+  const rows =
+    section.weeklyFieldRows ?? (section.dailyFieldRow ? [section.dailyFieldRow] : [])
+  return rows.map(row => ({
+    uid: row.uid,
+    label: row.label,
+    fields: Object.fromEntries(row.fields.map(field => [field.label, field])),
+  }))
+}
+
+/** 列＝行标签 + 各行字段 label 的并集（执行列固定放最后）。 */
+function fieldTableColumns(section: DragonSettingSection): FieldTableColumn[] {
+  const labelColumn: FieldTableColumn = { key: '__label', title: '', type: 'text', width: 76 }
+  const columns: FieldTableColumn[] = []
+  const seen = new Set<string>()
+  for (const row of fieldTableRows(section)) {
+    for (const field of Object.values(row.fields)) {
+      if (seen.has(field.label)) continue
+      seen.add(field.label)
+      columns.push({
+        key: field.label,
+        title: t(field.label),
+        type: field.type,
+        width: field.type === 'bool' ? 84 : field.type === 'text' ? 168 : 184,
+      })
+    }
+  }
+  return [
+    labelColumn,
+    ...columns.filter(column => column.type !== 'bool'),
+    ...columns.filter(column => column.type === 'bool'),
+  ]
+}
+
 /** 清空「每周地脉花」表：清非开关字段，保留执行开关（与 v5.10.0-beta.1 同口径）。 */
 function clearWeeklyFields(section: DragonSettingSection) {
   for (const row of section.weeklyFieldRows ?? []) {
@@ -483,35 +525,43 @@ async function refresh() {
               @pick="openPicker(field)"
               />
             </div>
-            <div class="bettergi-weekly-rows">
-              <div
-                v-for="row in section.weeklyFieldRows ??
-                (section.dailyFieldRow ? [section.dailyFieldRow] : [])"
-                :key="row.uid"
-                class="bettergi-weekly-row"
-              >
-                <span class="bettergi-weekly-row-label">{{ t(row.label) }}</span>
-                <a-row :gutter="[12, 12]" align="middle">
-                  <a-col
-                    v-for="field in row.fields"
-                    :key="field.key"
-                    :xs="24"
-                    :sm="12"
-                    :md="6"
-                  >
-                    <SettingsField
-                      :editor="editor"
-                      :field="field"
-                      :value="fieldValue(field)"
-                      :options="options(field)"
-                      :disabled="disabled || !sectionEnabled(section)"
-                      @change="write(field, $event)"
-                    @pick="openPicker(field)"
-                    />
-                  </a-col>
-                </a-row>
-              </div>
-            </div>
+            <a-table
+              class="bettergi-weekly-table"
+              size="small"
+              :columns="fieldTableColumns(section)"
+              :data-source="fieldTableRows(section)"
+              :pagination="false"
+              row-key="uid"
+              :scroll="{ x: 720 }"
+            >
+              <template #bodyCell="{ column, record }">
+                <span
+                  v-if="column.key === '__label'"
+                  class="bettergi-weekly-row-label"
+                >{{ t(record.label) }}</span>
+                <template v-else-if="record.fields[column.key]">
+                  <a-switch
+                    v-if="column.type === 'bool'"
+                    :checked="!!fieldValue(record.fields[column.key])"
+                    :disabled="disabled || !sectionEnabled(section)"
+                    @change="
+                      (checked: boolean) => write(record.fields[column.key], checked)
+                    "
+                  />
+                  <SettingsField
+                    v-else
+                    hide-label
+                    :editor="editor"
+                    :field="record.fields[column.key]"
+                    :value="fieldValue(record.fields[column.key])"
+                    :options="options(record.fields[column.key])"
+                    :disabled="disabled || !sectionEnabled(section)"
+                    @change="write(record.fields[column.key], $event)"
+                    @pick="openPicker(record.fields[column.key])"
+                  />
+                </template>
+              </template>
+            </a-table>
           </div>
 
           <!-- 普通分组：字段列表 -->
@@ -730,19 +780,8 @@ async function refresh() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.bettergi-weekly-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.bettergi-weekly-row {
-  padding: 10px 12px;
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: 8px;
-  background: var(--ant-color-fill-quaternary);
+  /* 地脉花的「好感队」是单行输入，铺满整行太散，收窄到一列宽 */
+  max-width: 420px;
 }
 
 .bettergi-weekly-row-label {

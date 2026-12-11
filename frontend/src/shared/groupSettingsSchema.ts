@@ -497,12 +497,8 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
               options: LEY_LINE_TYPE_OPTIONS,
               help: '留空时使用独立任务默认设置。',
             },
-            {
-              key: `LeyLineRun${key}`,
-              label: '执行',
-              type: 'bool' as const,
-              help: '仅勾选的星期执行；未勾选则不执行。',
-            },
+            // 「执行」列的表头已说明含义，不再挂 help（原提示：仅勾选的星期执行…）
+            { key: `LeyLineRun${key}`, label: '执行', type: 'bool' as const },
           ],
         })),
       ],

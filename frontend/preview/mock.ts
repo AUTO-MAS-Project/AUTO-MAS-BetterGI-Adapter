@@ -24,14 +24,14 @@ const STRATEGIES = [
 ].map((name, index) => ({ value: index === 0 ? '' : name, label: name }))
 
 const BUILTIN_GROUPS = [
-  '合成树脂',
-  '幽境危战',
-  '地脉花',
-  '自动秘境',
-  '自动首领',
   '领取邮件',
-  '每日奖励',
-  '尘歌壶',
+  '领取尘歌壶奖励',
+  '合成树脂',
+  '自动幽境危战',
+  '自动地脉花',
+  '自动首领讨伐',
+  '自动秘境',
+  '领取每日奖励',
 ]
 
 const SCRIPTS = ['AAA狗粮批发', '自动钓鱼', '自动伐木', '自动采集', '自动派遣'].map(name => ({
@@ -175,6 +175,28 @@ export function createPanel(): PluginPanelContext {
         TuesdaySelectedValue: '0',
         TuesdayRunDomain: true,
         WednesdayRunDomain: false,
+        // 自动地脉花：每日 + 每周两套（用于预览表格式布局）
+        // false = 每周地脉花可用（它与每日互斥，共用同一个 invert 键）
+        leyLineDailyEnabled: false,
+        friendshipTeam: '好感队',
+        team: '主队',
+        combatStrategyPath: '钟离-那维莱特-万叶-希诺宁',
+        country: '蒙德',
+        leyLineOutcropType: '启示之花',
+        LeyLineDefaultTeam: '主队',
+        LeyLineDefaultStrategy: '',
+        LeyLineDefaultCountry: '璃月',
+        LeyLineDefaultType: '藏金之花',
+        LeyLineMondayTeam: '主队',
+        LeyLineMondayStrategy: '',
+        LeyLineMondayCountry: '蒙德',
+        LeyLineMondayType: '启示之花',
+        LeyLineRunMonday: true,
+        LeyLineTuesdayTeam: '好感队',
+        LeyLineTuesdayStrategy: '雷电将军-班尼特-行秋-香菱',
+        LeyLineTuesdayCountry: '璃月',
+        LeyLineTuesdayType: '藏金之花',
+        LeyLineRunTuesday: false,
       }) as never as T
     if (clean.includes('/bettergi/global-domain/settings')) return body({}) as never as T
     if (clean.includes('/bettergi/global-stygian/settings')) return body({}) as never as T
