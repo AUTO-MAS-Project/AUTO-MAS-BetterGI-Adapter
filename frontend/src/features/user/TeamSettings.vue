@@ -71,6 +71,11 @@ function options(values: string[]): Option[] {
   return [...new Set(values)].filter(Boolean).map(value => ({ value, label: value }))
 }
 
+/** select 候选前补一个「默认」空值档（与 SettingInput 的默认项同口径）。 */
+const withDefault = (choices: Option[]): Option[] => [
+  { value: '', label: t('defaultValue') },
+  ...choices,
+]
 const bossRegions = options(AUTO_BOSS_CATALOG.map(item => item.region))
 const domainRegions = computed(() => options(props.domains.map(item => item.region)))
 
@@ -317,7 +322,7 @@ const bossesInRegion = (region?: string): Option[] =>
         <a-modal
           v-model:open="modalOpen"
           :title="index === undefined ? t('bettergiTeamAdd') : t('bettergiTeamEditTitle')"
-          :width="760"
+          :width="920"
           :ok-text="t('save')"
           :cancel-text="t('cancel')"
           @ok="submit"
@@ -363,110 +368,82 @@ const bossesInRegion = (region?: string): Option[] =>
                     :key="at"
                     class="bgi-condition-row"
                   >
-                    <a-row :gutter="[12, 8]" align="bottom">
-                      <template v-if="scene.kind === 'leyline'">
-                        <a-col :xs="24" :sm="10">
-                          <SettingInput
-                            :editor="editor"
-                            :field="{
-                              key: 'country',
-                              label: 'bettergiTeamSceneCountry',
-                              type: 'select',
-                            }"
-                            :value="condition.country"
-                            :options="LEY_LINE_COUNTRY_OPTIONS"
-                            :disabled="disabled"
-                            @change="condition.country = String($event)"
-                          />
-                        </a-col>
-                        <a-col :xs="24" :sm="10">
-                          <SettingInput
-                            :editor="editor"
-                            :field="{
-                              key: 'type',
-                              label: 'bettergiTeamSceneLeylineType',
-                              type: 'select',
-                            }"
-                            :value="condition.type"
-                            :options="LEY_LINE_TYPE_OPTIONS"
-                            :disabled="disabled"
-                            @change="condition.type = String($event)"
-                          />
-                        </a-col>
+                    <template v-if="scene.kind === 'leyline'">
+                      <span class="bgi-condition-label">{{ t('bettergiTeamSceneCountry') }}</span>
+                      <a-select
+                        class="bgi-condition-field"
+                        size="large"
+                        :value="condition.country ?? ''"
+                        :options="withDefault(LEY_LINE_COUNTRY_OPTIONS)"
+                        :disabled="disabled"
+                        @change="(value: unknown) => (condition.country = String(value ?? ''))"
+                      />
+                      <span class="bgi-condition-label">{{ t('bettergiTeamSceneLeylineType') }}</span>
+                      <a-select
+                        class="bgi-condition-field"
+                        size="large"
+                        :value="condition.type ?? ''"
+                        :options="withDefault(LEY_LINE_TYPE_OPTIONS)"
+                        :disabled="disabled"
+                        @change="(value: unknown) => (condition.type = String(value ?? ''))"
+                      />
+                    </template>
+                    <template v-else>
+                      <span class="bgi-condition-label">{{ t('bettergiTeamSceneRegion') }}</span>
+                      <a-select
+                        class="bgi-condition-field"
+                        size="large"
+                        :value="condition.region ?? ''"
+                        :options="regionOptions(scene.kind, condition.region)"
+                        :disabled="disabled"
+                        @change="(value: unknown) => changeRegion(condition, String(value ?? ''))"
+                      />
+                      <template v-if="scene.kind === 'domain'">
+                        <span class="bgi-condition-label">{{ t('bettergiTeamSceneDomain') }}</span>
+                        <a-select
+                          class="bgi-condition-field"
+                          size="large"
+                          show-search
+                          option-filter-prop="label"
+                          :value="condition.domain ?? ''"
+                          :options="withDefault(domainsInRegion(condition.region))"
+                          :disabled="disabled"
+                          @change="changeDomain(condition, $event)"
+                        />
+                        <span class="bgi-condition-label">{{ t('bettergiColReward') }}</span>
+                        <a-select
+                          class="bgi-condition-field"
+                          size="large"
+                          :value="condition.reward ?? ''"
+                          :options="withDefault(rewardsOf(condition.domain))"
+                          :disabled="disabled"
+                          @change="(value: unknown) => (condition.reward = String(value ?? ''))"
+                        />
                       </template>
                       <template v-else>
-                        <a-col :xs="24" :sm="scene.kind === 'domain' ? 6 : 10">
-                          <a-form-item :label="t('bettergiTeamSceneRegion')">
-                            <a-select
-                              size="large"
-                              :value="condition.region ?? ''"
-                              :options="regionOptions(scene.kind, condition.region)"
-                              :disabled="disabled"
-                              @change="(value: unknown) => changeRegion(condition, String(value ?? ''))"
-                            />
-                          </a-form-item>
-                        </a-col>
-                        <template v-if="scene.kind === 'domain'">
-                          <a-col :xs="24" :sm="7">
-                            <SettingInput
-                              :editor="editor"
-                              :field="{
-                                key: 'domain',
-                                label: 'bettergiTeamSceneDomain',
-                                type: 'select',
-                              }"
-                              :value="condition.domain"
-                              :options="domainsInRegion(condition.region)"
-                              :disabled="disabled"
-                              @change="changeDomain(condition, $event)"
-                            />
-                          </a-col>
-                          <a-col :xs="24" :sm="7">
-                            <SettingInput
-                              :editor="editor"
-                              :field="{
-                                key: 'reward',
-                                label: 'bettergiColReward',
-                                type: 'select',
-                              }"
-                              :value="condition.reward"
-                              :options="rewardsOf(condition.domain)"
-                              :disabled="disabled"
-                              @change="condition.reward = String($event)"
-                            />
-                          </a-col>
-                        </template>
-                        <a-col v-else :xs="24" :sm="10">
-                          <SettingInput
-                            :editor="editor"
-                            :field="{
-                              key: 'boss',
-                              label: 'bettergiTeamSceneBoss',
-                              type: 'select',
-                              searchable: true,
-                            }"
-                            :value="condition.boss"
-                            :options="bossesInRegion(condition.region)"
-                            :disabled="disabled"
-                            @change="condition.boss = String($event)"
-                          />
-                        </a-col>
+                        <span class="bgi-condition-label">{{ t('bettergiTeamSceneBoss') }}</span>
+                        <a-select
+                          class="bgi-condition-field"
+                          size="large"
+                          show-search
+                          option-filter-prop="label"
+                          :value="condition.boss ?? ''"
+                          :options="withDefault(bossesInRegion(condition.region))"
+                          :disabled="disabled"
+                          @change="(value: unknown) => (condition.boss = String(value ?? ''))"
+                        />
                       </template>
-                      <a-col :xs="24" :sm="4">
-                        <a-form-item label=" ">
-                          <a-button
-                            danger
-                            block
-                            size="large"
-                            :disabled="disabled"
-                            @click="form.scenes[scene.kind].splice(at, 1)"
-                          >
-                            <template #icon><DeleteOutlined /></template>
-                            {{ t('remove') }}
-                          </a-button>
-                        </a-form-item>
-                      </a-col>
-                    </a-row>
+                    </template>
+                    <a-button
+                      class="bgi-condition-remove"
+                      danger
+                      size="large"
+                      :disabled="disabled"
+                      @click="form.scenes[scene.kind].splice(at, 1)"
+                    >
+                      <template #icon><DeleteOutlined /></template>
+                      {{ t('remove') }}
+                    </a-button>
                   </div>
 
                   <div>
@@ -557,5 +534,30 @@ const bossesInRegion = (region?: string): Option[] =>
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 场景条件行：标签固定、控件等宽铺开，长标签不换行（避免控件被挤到下一行） */
+.bgi-condition-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.bgi-condition-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--ant-color-text-secondary);
+}
+
+.bgi-condition-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.bgi-condition-remove {
+  flex: 0 0 auto;
 }
 </style>

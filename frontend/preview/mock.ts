@@ -64,7 +64,7 @@ const TEAMS = JSON.stringify([
     scenes: {
       domain: [{ region: '璃月', domain: '华池岩岫' }],
       leyline: [{ country: '蒙德', type: '启示之花' }],
-      boss: [],
+      boss: [{ region: '璃月', boss: '纯水精灵' }],
     },
   },
   {

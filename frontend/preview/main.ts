@@ -83,10 +83,14 @@ async function runScene() {
     clickByText('添加脚本')
   } else if (scene === 'add') {
     clickByText('添加配置组')
-  } else if (scene === 'team') {
+  } else if (scene === 'team' || scene === 'team-boss' || scene === 'team-leyline') {
     const row = document.querySelector('.bgi-team-row') as HTMLElement | undefined
     ;(row?.querySelector('button') as HTMLElement | undefined)?.click()
     await wait(1200)
+    if (scene !== 'team') {
+      clickTab(scene === 'team-boss' ? '自动首领讨伐' : '自动地脉花')
+      await wait(600)
+    }
   } else if (scene === 'leyline' || scene === 'leyline-daily') {
     clickRow('自动地脉花')
     await wait(800)
