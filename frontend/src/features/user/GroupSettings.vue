@@ -5,7 +5,7 @@
  */
 import GroupSettingsPane from './GroupSettingsPane.vue'
 import type { UserActions } from './userActions'
-import type { Domain, Option } from '../../shared/api'
+import type { Boss, Domain, Option } from '../../shared/api'
 
 defineProps<{
   editor: UserActions
@@ -13,6 +13,7 @@ defineProps<{
   instance: string
   strategies: Option[]
   domains: Domain[]
+  bosses: Boss[]
   disabled: boolean
   t: (key: string) => string
 }>()
@@ -25,6 +26,7 @@ defineProps<{
     :instance="instance"
     :strategies="strategies"
     :domains="domains"
+    :bosses="bosses"
     :disabled="disabled"
     :t="t"
   />

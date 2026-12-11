@@ -3,10 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { QuestionCircleOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { NoData } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
-import type { Domain, Option } from '../../shared/api'
+import type { Boss, Domain, Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
 import {
-  AUTO_BOSS_CATALOG,
   BUILTIN_GROUP_SETTING_SECTIONS,
   type DragonSettingField,
   type DragonSettingSection,
@@ -22,6 +21,8 @@ const props = defineProps<{
   instance: string
   strategies: Option[]
   domains: Domain[]
+  /** 自动首领讨伐的候选首领（后端扫描 BGI 路径资产得出，新增首领无需改前端） */
+  bosses: Boss[]
   disabled: boolean
   t: (key: string) => string
 }>()
@@ -128,11 +129,17 @@ function toggleSection(section: DragonSettingSection, checked: boolean) {
   write(field, field.invert ? !checked : checked)
 }
 
-const bossOptions = AUTO_BOSS_CATALOG.map(item => ({ value: item.name, label: item.label }))
+/** 首领候选：存名字、显示「名-地区」（与 BGI AutoBossName 语义一致）。 */
+const bossOptions = computed<Option[]>(() =>
+  props.bosses.map(item => ({
+    value: item.name,
+    label: [item.name, item.region].filter(Boolean).join('-'),
+  }))
+)
 
 function options(field: DragonSettingField): Option[] {
   if (field.type === 'strategy') return props.strategies
-  if (field.type === 'boss') return bossOptions
+  if (field.type === 'boss') return bossOptions.value
   return field.options ?? []
 }
 

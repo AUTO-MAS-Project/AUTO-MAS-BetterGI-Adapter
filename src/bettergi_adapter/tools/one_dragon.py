@@ -837,6 +837,138 @@ def _parse_tp_domain_names(tp_path: Path) -> list[dict[str, Any]]:
     return out
 
 
+# 自动首领讨伐的候选首领：BetterGI 的 AutoBossData.CountryToBosses 是 C# 硬编码字典
+# （无磁盘名录可扫），但每个可讨伐首领都带一份路径资产
+# ``GameTask/AutoBoss/Assets/Pathing/{首领}前往.json``（少数首领另有一套走法：
+# 键鼠前往 / 强制传送 / 战斗后快速前往），**文件名去掉该后缀就是 BGI 认得的 AutoBossName**。
+# 地区只存在于二进制的字典里，下表用于分组、并在路径目录缺失时作为兜底清单；
+# 表里没有的新首领照样会被扫描出来（归入 _AUTO_BOSS_UNGROUPED_REGION），不必改代码。
+_AUTO_BOSS_REGIONS: dict[str, tuple[str, ...]] = {
+    "蒙德": ("急冻树", "无相之雷", "守望者·堕天"),
+    "璃月": ("爆炎树", "纯水精灵", "古岩龙蜥", "无相之岩", "遗迹巨蛇", "隐山猊兽"),
+    "稻妻": ("无相之火", "恒常机关阵列", "雷音权现", "魔偶剑鬼", "无相之水"),
+    "须弥": (
+        "掣电树",
+        "半永恒统辖矩阵",
+        "翠翎恐蕈",
+        "风蚀沙虫",
+        "无相之草",
+        "深罪浸礼者",
+        "兆载永劫龙兽",
+    ),
+    "枫丹": (
+        "歌裴莉娅的葬送",
+        "科培琉司的劫罚",
+        "实验性场力发生装置",
+        "魔像督军",
+        "千年珍珠骏麟",
+        "水形幻人",
+        "铁甲熔火帝皇",
+    ),
+    "纳塔": (
+        "金焰绒翼龙暴君",
+        "灵觉隐修的迷者",
+        "秘源机兵·构型械",
+        "秘源机兵·统御械",
+        "熔岩辉龙像",
+        "深邃摹结株",
+        "贪食匿叶龙山王",
+    ),
+    "挪德卡莱": (
+        "蕴光月守宫",
+        "深黯魇语之主",
+        "超重型陆巡舰·机动战垒",
+        "霜夜巡天灵主",
+        "蕴光月幻蝶",
+        "重拳出击鸭",
+    ),
+    "至冬": ("不灭衍生造物", "嵌合翼骏狮", "游雪的护刃", "浪涛锚定者"),
+}
+# 地区未知的新首领归到这里（BetterGI 只按名字找路径资产，地区只影响分组显示）。
+_AUTO_BOSS_UNGROUPED_REGION = "未归类"
+_AUTO_BOSS_PATHING_REL_DIR = Path("GameTask") / "AutoBoss" / "Assets" / "Pathing"
+# 路径资产后缀，长的在前：否则「战斗后快速前往」会先被「前往」吃掉，剩出「…战斗后快速」这种假名字。
+_AUTO_BOSS_PATHING_SUFFIXES = ("战斗后快速前往", "键鼠前往", "强制传送", "前往")
+
+
+def _auto_boss_region_index() -> dict[str, str]:
+    """首领名 → 地区（按 BetterGI 字典的声明顺序）。"""
+    return {
+        name: region for region, names in _AUTO_BOSS_REGIONS.items() for name in names
+    }
+
+
+def _auto_boss_name_from_asset(file_name: str) -> str | None:
+    """从路径资产文件名取出首领名；后缀不在已知集合里时返回 ``None``。
+
+    不猜后缀：写进配置的名字必须是 BetterGI 能找到路径资产的 AutoBossName，
+    猜错会让任务运行时失败，宁可在候选里少列一个（并由调用方打日志提示）。
+    """
+    if not file_name.lower().endswith(".json"):
+        return None
+    stem = file_name[: -len(".json")]
+    for suffix in _AUTO_BOSS_PATHING_SUFFIXES:
+        if stem.endswith(suffix):
+            return stem[: -len(suffix)].strip() or None
+    return None
+
+
+def scan_auto_boss_catalog(root: Path) -> tuple[str, list[dict[str, str]]]:
+    """扫描自动首领讨伐的可选首领，返回 ``(来源说明, 首领列表)``。
+
+    **以 ``GameTask/AutoBoss/Assets/Pathing`` 的资产文件名为权威来源**：BetterGI 的
+    ``AutoBossData.CountryToBosses`` 是 C# 硬编码字典（无磁盘名录可扫），但每个可讨伐
+    首领都带一份路径资产，文件名前缀就是配置里要写的 ``AutoBossName``。因此 BetterGI
+    新增首领后本函数无需改代码即可列出（地区未知的归入「未归类」），不再需要跟着上游
+    手工同步首领表。
+
+    返回项结构 ``{name, region}``；地区按 :data:`_AUTO_BOSS_REGIONS` 的顺序分组输出。
+    路径目录缺失（BetterGI 未安装/版本过旧）或一个都没认出来时，回落为该表的全量清单，
+    避免「选择首领」整个空掉；此时来源说明为空字符串。
+
+    Args:
+        root: BetterGI 根目录。
+
+    Returns:
+        ``(路径目录绝对路径 或 "", [{name, region}, ...])``。
+    """
+    region_index = _auto_boss_region_index()
+    pathing_dir = root / _AUTO_BOSS_PATHING_REL_DIR
+    found: set[str] = set()
+    skipped: list[str] = []
+    if pathing_dir.is_dir():
+        for entry in pathing_dir.iterdir():
+            if not entry.is_file():
+                continue
+            name = _auto_boss_name_from_asset(entry.name)
+            if name is None:
+                if entry.name.lower().endswith(".json"):
+                    skipped.append(entry.name)
+                continue
+            found.add(name)
+    if skipped:
+        # 后缀没认出来意味着「可能有个新首领没列出来」，值得留一条警告而不是静默丢弃。
+        logger.warning("首领路径资产后缀未识别，已跳过：%s", "、".join(sorted(skipped)))
+
+    if not found:
+        return "", [
+            {"name": name, "region": region}
+            for region, names in _AUTO_BOSS_REGIONS.items()
+            for name in names
+        ]
+
+    items: list[dict[str, str]] = []
+    for region, names in _AUTO_BOSS_REGIONS.items():
+        items.extend(
+            {"name": name, "region": region} for name in names if name in found
+        )
+    items.extend(
+        {"name": name, "region": _AUTO_BOSS_UNGROUPED_REGION}
+        for name in sorted(found - set(region_index))
+    )
+    return str(pathing_dir), items
+
+
 def resolve_script_dirs(root: Path) -> dict[str, str]:
     """返回 BetterGI 常用目录与可执行文件绝对路径。
 

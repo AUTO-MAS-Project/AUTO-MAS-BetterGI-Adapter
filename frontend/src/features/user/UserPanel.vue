@@ -4,7 +4,7 @@ import { HistoryOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/ic
 import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
 import { FieldLabelWithHint, SectionCard } from '@auto-mas/ui'
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
-import { useBetterGiAccount, type Domain, type Option } from '../../shared/api'
+import { useBetterGiAccount, type Boss, type Domain, type Option } from '../../shared/api'
 import {
   assertSaved,
   configChanges,
@@ -50,6 +50,7 @@ function saveFields(group: string, fields: Record<string, Value>) {
 const ready = ref(false)
 const strategies = ref<Option[]>([])
 const domains = ref<Domain[]>([])
+const bosses = ref<Boss[]>([])
 const oneDragonConfigs = ref<Option[]>([])
 const assetError = ref('')
 const dailyRewardPartyDraft = ref(String(config.value.OneDragon?.DailyRewardPartyName ?? ''))
@@ -137,11 +138,13 @@ async function loadOptions() {
   const results = await Promise.allSettled([
     get<{ data: Option[] }>('strategies'),
     get<{ data: Domain[] }>('domain-catalog'),
+    get<{ data: Boss[] }>('boss-catalog'),
   ])
   if (version !== optionsVersion || revision !== configRevision.value) return
-  const [strategyResult, domainResult] = results
+  const [strategyResult, domainResult, bossResult] = results
   if (strategyResult.status === 'fulfilled') strategies.value = strategyResult.value.data
   if (domainResult.status === 'fulfilled') domains.value = domainResult.value.data
+  if (bossResult.status === 'fulfilled') bosses.value = bossResult.value.data
   const failure = results.find(result => result.status === 'rejected')
   if (failure?.status === 'rejected') assetError.value = String(failure.reason)
 }
@@ -473,6 +476,7 @@ function removeRow(row: Entry) {
                       :instance="queue.groupName(selected)"
                       :strategies="strategies"
                       :domains="domains"
+                      :bosses="bosses"
                       :disabled="disabled"
                       :t="t"
                     />
@@ -502,6 +506,7 @@ function removeRow(row: Entry) {
         :editor="editor"
         :strategies="strategies"
         :domains="domains"
+        :bosses="bosses"
         :disabled="disabled"
         :t="t"
       />
