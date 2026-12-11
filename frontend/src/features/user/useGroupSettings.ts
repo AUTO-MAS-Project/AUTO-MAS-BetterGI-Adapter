@@ -82,10 +82,17 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
 
   const hasDirty = computed(() => dirtySources().length > 0)
 
-  /** 切行时清掉展示数据，避免新行标题下短暂显示上一行的值（草稿与脏标记不动）。 */
+  /**
+   * 切行时清掉展示数据与脏标记，避免新行标题下短暂显示上一行的值。
+   *
+   * 只在**保存成功之后**调用：调用方（切行/离页）必须先确认 `flushPending()` 为真，
+   * 否则这里会把用户的草稿连同脏标记一起丢掉——下一次读回还会因为脏标记跳过该来源，
+   * 结果是界面显示服务端值、磁盘上却没有这次修改。
+   */
   function reset() {
     readVersion++
     store.value = {}
+    dirty.value = {}
     loadError.value = ''
     loading.value = false
   }

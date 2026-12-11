@@ -20,7 +20,7 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Sequence, cast
 
 from auto_mas_core.host.config import ConfigEntry
 from auto_mas_core.host.core import Config
@@ -402,10 +402,19 @@ async def save_one_dragon_settings(
         )
 
 
-async def set_plan_step_enabled(
-    script_id: str, user_id: str, *, name: str, enabled: bool
-) -> None:
-    """按实例名创建或修改步骤，再提交账号 Plan。"""
+async def set_plan_steps_enabled(
+    script_id: str, user_id: str, steps: Sequence[tuple[str, bool]]
+) -> int:
+    """批量设置步骤启用状态：整批合并成一次 Plan 写入。
+
+    批量启停必须**单次提交**：逐条写会在中途失败时留下「界面已回滚、磁盘上一半已生效」
+    的状态。这里先把所有步骤改完，再一次性 ``user_config.update``，要么全生效要么全不生效。
+
+    返回本次真正写入的步骤数（同名步骤以最后一次为准）。
+    """
+
+    if not steps:
+        return 0
 
     from bettergi_adapter.tools import one_dragon_plan
 
@@ -413,25 +422,39 @@ async def set_plan_step_enabled(
     _bettergi_user_id(script_config, user_id)
     user_config = _bettergi_user_config(script_config, user_id)
     plan = one_dragon_plan.parse_one_dragon_plan(user_config.OneDragon.Plan or "")
-    target = next((s for s in plan if s.get("name") == name), None)
-    if target is None:
-        plan.append(
-            {
+    index = {str(step.get("name") or ""): step for step in plan}
+    desired: dict[str, bool] = {}
+    for name, enabled in steps:
+        desired[str(name)] = bool(enabled)
+    for name, enabled in desired.items():
+        target = index.get(name)
+        if target is None:
+            step = {
                 "uid": uuid.uuid4().hex[:12],
                 "kind": "builtin",
                 "name": name,
                 "enabled": enabled,
                 "settings": {},
             }
-        )
-    else:
-        target["enabled"] = enabled
+            plan.append(step)
+            index[name] = step
+        else:
+            target["enabled"] = enabled
     await user_config.update(
         type(user_config).model_validate(
             {"OneDragon": {"Plan": one_dragon_plan.plan_to_json(plan)}}
         ),
         check_visibility=False,
     )
+    return len(desired)
+
+
+async def set_plan_step_enabled(
+    script_id: str, user_id: str, *, name: str, enabled: bool
+) -> None:
+    """单步入口：复用批量写入，保证两条路径的行为完全一致。"""
+
+    await set_plan_steps_enabled(script_id, user_id, [(name, enabled)])
 
 
 def read_global_domain_settings(

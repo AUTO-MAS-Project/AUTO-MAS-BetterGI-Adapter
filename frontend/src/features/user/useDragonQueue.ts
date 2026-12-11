@@ -220,9 +220,14 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     await reloadContext()
   }
 
-  async function planStepEnabled(name: string, next: boolean) {
-    const query = new URLSearchParams({ ...editor.ids(), name, enabled: String(next) })
-    await request('POST', '/bettergi/one-dragon/plan/step-enabled?' + query)
+  /**
+   * 批量写 Plan 步骤启用状态：**一次请求、一次写入**。
+   * 逐条调用会在中途失败时留下「部分已落库」，而界面只能整体回滚 —— 界面与磁盘就分叉了。
+   */
+  async function planStepsEnabled(steps: { name: string; enabled: boolean }[]) {
+    if (!steps.length) return
+    const query = new URLSearchParams(editor.ids())
+    await request('POST', '/bettergi/one-dragon/plan/steps-enabled?' + query, steps)
   }
 
   async function toggle(row: Entry) {
@@ -239,7 +244,7 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
           const previous = enabled(row)
           planOverrides.value.set(row.uid, next)
           try {
-            await planStepEnabled(groupName(row), next)
+            await planStepsEnabled([{ name: groupName(row), enabled: next }])
           } catch (cause) {
             planOverrides.value.set(row.uid, previous)
             throw cause
@@ -370,7 +375,7 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
         planOverrides.value.set(step.uid, next)
       }
       try {
-        for (const step of steps) await planStepEnabled(step.name, next)
+        await planStepsEnabled(steps.map(step => ({ name: step.name, enabled: next })))
       } catch (cause) {
         for (const [uid, value] of previous) planOverrides.value.set(uid, value)
         throw cause

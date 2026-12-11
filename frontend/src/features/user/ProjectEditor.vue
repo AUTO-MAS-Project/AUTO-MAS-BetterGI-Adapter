@@ -184,11 +184,13 @@ async function saveRows(next: Row[]) {
     void _dropped
     return { ...rest, index: index + 1 }
   })
+  // 必须已经读到组详情：否则会把「读失败」当成空组，把整组覆盖成只剩这几个项目。
+  if (!group.value) throw new Error(t('bettergiProjectGroupNotLoaded'))
   await post('script-group/save', {
     name: props.name,
-    data: { ...(group.value ?? {}), projects: body },
+    data: { ...group.value, projects: body },
   })
-  group.value = { ...(group.value ?? {}), projects: body }
+  group.value = { ...group.value, projects: body }
   rows.value = next
 }
 
@@ -335,7 +337,11 @@ async function saveProject() {
   }
 }
 
+/** 详情读取成功前不允许写入：读失败当空组写回会把整组项目覆盖掉。 */
+const ready = computed(() => Boolean(group.value))
+
 function addProject() {
+  if (!ready.value) return
   const values = pick.value
   if (!values.length) return
   pick.value = []
@@ -343,13 +349,13 @@ function addProject() {
 }
 
 function addProjects(items: Project[]) {
-  if (!items.length) return
+  if (!ready.value || !items.length) return
   persistOptimistic([...rows.value, ...items.map(makeRow)])
 }
 
 /** 弹窗里挑中的脚本类候选 → project 行（与行内单个添加同一套 makeProject 口径）。 */
 function addScripts(items: { kind: string; key: string }[]) {
-  if (!items.length) return
+  if (!ready.value || !items.length) return
   persistOptimistic([
     ...rows.value,
     ...items.map(item => makeRow(makeProject(item.kind, item.key))),
@@ -396,7 +402,7 @@ defineExpose({
   <div class="bgi-project-shell">
     <div v-if="editable" class="bgi-project-toolbar">
       <a-space size="small">
-        <a-button size="small" :disabled="standalone" @click="addOpen = true">
+        <a-button size="small" :disabled="standalone || !ready" @click="addOpen = true">
           <template #icon><PlusOutlined /></template>
           {{ t('bettergiAddScriptsTitle') }}
         </a-button>
@@ -404,7 +410,7 @@ defineExpose({
           <template #icon><DeleteOutlined /></template>
           {{ t('bettergiProjectRemoveScript') }}
         </a-button>
-        <a-button size="small" danger :disabled="!rows.length || standalone" @click="clearProjects">
+        <a-button size="small" danger :disabled="!ready || !rows.length || standalone" @click="clearProjects">
           <template #icon><ClearOutlined /></template>
           {{ t('bettergiProjectClearScript') }}
         </a-button>
@@ -449,7 +455,7 @@ defineExpose({
             type="primary"
             size="large"
             block
-            :disabled="disabled || !pick.length"
+            :disabled="disabled || !ready || !pick.length"
             @click="addProject"
           >
             <template #icon><PlusOutlined /></template>

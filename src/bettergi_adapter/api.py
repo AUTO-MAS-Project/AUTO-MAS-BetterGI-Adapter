@@ -62,6 +62,13 @@ class BetterGIOneDragonSettingsOut(OutBase):
     )
 
 
+class BetterGIPlanStepIn(BaseModel):
+    """一条龙 Plan 里单个步骤的启用状态（批量写入用）"""
+
+    name: str = Field(..., description="步骤名（形如 自动秘境 / 自动秘境-3）")
+    enabled: bool = Field(True, description="是否启用")
+
+
 class BetterGIOneDragonSettingsIn(BaseModel):
     """BetterGI 一条龙设置项写入请求"""
 
@@ -904,6 +911,49 @@ async def set_one_dragon_plan_step_enabled(
     except Exception as e:
         logger.opt(exception=True).warning(
             f"set_one_dragon_plan_step_enabled失败: {type(e).__name__}: {e}"
+        )
+        return OutBase(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/plan/steps-enabled",
+    tags=["BetterGI"],
+    summary="批量设置一条龙 Plan 步骤启用状态（整批单次写入）",
+    response_model=OutBase,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def set_one_dragon_plan_steps_enabled(
+    scriptId: str = Query(...),
+    userId: str = Query(...),
+    steps: List[BetterGIPlanStepIn] = Body(...),
+) -> OutBase:
+    """一次请求改多个步骤的启用状态，整批合并成**一次** Plan 写入。
+
+    批量启停（队列多选后的启用/禁用）必须走这里：逐条调用 `step-enabled` 会在中途
+    失败时留下「部分已落库」的状态，而前端只能整体回滚界面，界面与磁盘就对不上了。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        applied = await bettergi_api.set_plan_steps_enabled(
+            scriptId, userId, [(step.name, step.enabled) for step in steps]
+        )
+        return OutBase(
+            code=200,
+            status="success",
+            message=f"已更新 {applied} 个步骤",
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"set_one_dragon_plan_steps_enabled失败: {type(e).__name__}: {e}"
         )
         return OutBase(
             code=400

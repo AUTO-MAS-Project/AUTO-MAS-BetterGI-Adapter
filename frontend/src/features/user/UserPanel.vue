@@ -100,11 +100,38 @@ const settingsKey = computed(() =>
 )
 
 const zoomOpen = ref(false)
-watch(settingsKey, async () => {
+
+/**
+ * 最近一次「已接受」的组键：保存失败时用它把选中行退回去。
+ * 与 `settingsKey` 分开是因为后者是用户操作的目标，前者是真正落定过的状态。
+ */
+const appliedSettingsKey = ref('')
+/** 回退选中行会再次触发下面的 watcher，用它跳过那一轮。 */
+const revertingSelection = ref(false)
+
+watch(settingsKey, async next => {
+  if (revertingSelection.value) {
+    revertingSelection.value = false
+    return
+  }
+  // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
+  // 若在这里继续走 reset()，界面会显示下一组的服务端值，而这一组还背着未落库的修改。
+  const flushed = await settings.flushPending(true)
+  if (!flushed && appliedSettingsKey.value && next !== appliedSettingsKey.value) {
+    const target = queue.rows.value.find(
+      row => `${row.uid}:${queue.groupName(row)}` === appliedSettingsKey.value
+    )
+    if (target) {
+      revertingSelection.value = true
+      queue.selectedUid.value = target.uid
+    }
+    props.panel.notify('error', t('bettergiSettingsSwitchBlocked'))
+    return
+  }
   zoomOpen.value = false
-  await settings.flushPending(true)
   settings.reset()
-  if (!settingsKey.value) return
+  appliedSettingsKey.value = next
+  if (!next) return
   await settings.read()
 })
 
