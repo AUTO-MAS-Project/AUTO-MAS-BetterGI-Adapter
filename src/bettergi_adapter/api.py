@@ -165,6 +165,28 @@ class BetterGIDomainCatalogOut(OutBase):
     )
 
 
+class BetterGIAutoBossCatalogItem(BaseModel):
+    """自动首领讨伐的可选首领（来源：BetterGI 路径资产文件名）"""
+
+    name: str = Field(
+        ...,
+        description="首领名（即 BGI AutoBossName 取值，与其路径资产文件名前缀一致）",
+    )
+    region: str = Field(default="", description="所在地区；未收录时为「未归类」")
+
+
+class BetterGIAutoBossCatalogOut(OutBase):
+    """BetterGI 自动首领讨伐首领候选"""
+
+    data: List[BetterGIAutoBossCatalogItem] = Field(
+        default_factory=list, description="首领候选列表（按地区分组顺序）"
+    )
+    source: Optional[str] = Field(
+        default=None,
+        description="来源目录绝对路径（路径资产缺失、回落到内置清单时为空）",
+    )
+
+
 class BetterGIScriptGroupDetailOut(OutBase):
     """BetterGI 配置组 json 详情（per-user 副本 → BGI 实配）"""
 
@@ -1048,6 +1070,47 @@ async def get_bettergi_domain_catalog_api(
         )
     except Exception as e:
         return BetterGIDomainCatalogOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data=[],
+            source=None,
+        )
+
+
+@router.get(
+    "/bettergi/boss-catalog",
+    tags=["BetterGI"],
+    summary="获取 BetterGI 自动首领讨伐的可选首领",
+    response_model=BetterGIAutoBossCatalogOut,
+    status_code=200,
+)
+async def get_bettergi_auto_boss_catalog_api(
+    scriptId: str,
+) -> BetterGIAutoBossCatalogOut:
+    """返回自动首领讨伐的可选首领（名 + 地区）。
+
+    数据源：BetterGI 路径资产 ``GameTask/AutoBoss/Assets/Pathing`` 的文件名——每个可讨伐
+    首领都带一份，文件名前缀即配置里要写的 ``AutoBossName``。BGI 新增首领后前端无需改代码
+    即可选到（地区未知的归入「未归类」）。目录缺失时回落内置清单，保证候选不为空。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        source, items = bettergi_api.read_auto_boss_catalog(scriptId)
+        data = [BetterGIAutoBossCatalogItem(**item) for item in items]
+        return BetterGIAutoBossCatalogOut(
+            code=200,
+            status="success",
+            message=f"共 {len(data)} 个首领",
+            data=data,
+            source=source or None,
+        )
+    except Exception as e:
+        return BetterGIAutoBossCatalogOut(
             code=400
             if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
             else 500,

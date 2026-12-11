@@ -483,6 +483,14 @@ def read_domain_catalog(script_id: str) -> tuple[str, list[dict[str, Any]]]:
     return (source, items)
 
 
+def read_auto_boss_catalog(script_id: str) -> tuple[str, list[dict[str, str]]]:
+    script_config = _bettergi_script_config(script_id)
+    root = _bettergi_root(script_config)
+    from bettergi_adapter.tools import one_dragon
+
+    return one_dragon.scan_auto_boss_catalog(root)
+
+
 def save_script_group(
     script_id: str, user_id: str, *, name: str, data: dict
 ) -> tuple[Path | None, int]:

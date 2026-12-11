@@ -113,65 +113,11 @@ export const STYGIAN_BOSS_NUM_OPTIONS = [
   { label: '3', value: '3' },
 ]
 
-// 讨伐首领候选（按地区分组事实源）：BGI AutoBossData.CountryToBosses
-// （蒙德/璃月/稻妻/须弥/枫丹/纳塔/挪德卡莱/至冬 共 44 个；至冬组为 2026-10 上游新增）。
-// 上游目录是 C# 硬编码字典（无磁盘名录可扫描），新增首领需手动同步此处。
-// 二级弹窗（地区 → 首领）由此目录驱动；value 存首领名（BGI AutoBossName 语义，
-// 留空=不指定，由 BGI 按配置决定默认），显示「首领名称-地区」便于区分同名首领。
-export const AUTO_BOSS_CATALOG: { region: string; name: string; label: string }[] = [
-  // 蒙德
-  { region: '蒙德', name: '急冻树', label: '急冻树-蒙德' },
-  { region: '蒙德', name: '无相之雷', label: '无相之雷-蒙德' },
-  { region: '蒙德', name: '守望者·堕天', label: '守望者·堕天-蒙德' },
-  // 璃月
-  { region: '璃月', name: '爆炎树', label: '爆炎树-璃月' },
-  { region: '璃月', name: '纯水精灵', label: '纯水精灵-璃月' },
-  { region: '璃月', name: '古岩龙蜥', label: '古岩龙蜥-璃月' },
-  { region: '璃月', name: '无相之岩', label: '无相之岩-璃月' },
-  { region: '璃月', name: '遗迹巨蛇', label: '遗迹巨蛇-璃月' },
-  { region: '璃月', name: '隐山猊兽', label: '隐山猊兽-璃月' },
-  // 稻妻
-  { region: '稻妻', name: '无相之火', label: '无相之火-稻妻' },
-  { region: '稻妻', name: '恒常机关阵列', label: '恒常机关阵列-稻妻' },
-  { region: '稻妻', name: '雷音权现', label: '雷音权现-稻妻' },
-  { region: '稻妻', name: '魔偶剑鬼', label: '魔偶剑鬼-稻妻' },
-  { region: '稻妻', name: '无相之水', label: '无相之水-稻妻' },
-  // 须弥
-  { region: '须弥', name: '掣电树', label: '掣电树-须弥' },
-  { region: '须弥', name: '半永恒统辖矩阵', label: '半永恒统辖矩阵-须弥' },
-  { region: '须弥', name: '翠翎恐蕈', label: '翠翎恐蕈-须弥' },
-  { region: '须弥', name: '风蚀沙虫', label: '风蚀沙虫-须弥' },
-  { region: '须弥', name: '无相之草', label: '无相之草-须弥' },
-  { region: '须弥', name: '深罪浸礼者', label: '深罪浸礼者-须弥' },
-  { region: '须弥', name: '兆载永劫龙兽', label: '兆载永劫龙兽-须弥' },
-  // 枫丹
-  { region: '枫丹', name: '歌裴莉娅的葬送', label: '歌裴莉娅的葬送-枫丹' },
-  { region: '枫丹', name: '科培琉司的劫罚', label: '科培琉司的劫罚-枫丹' },
-  { region: '枫丹', name: '实验性场力发生装置', label: '实验性场力发生装置-枫丹' },
-  { region: '枫丹', name: '魔像督军', label: '魔像督军-枫丹' },
-  { region: '枫丹', name: '千年珍珠骏麟', label: '千年珍珠骏麟-枫丹' },
-  { region: '枫丹', name: '水形幻人', label: '水形幻人-枫丹' },
-  { region: '枫丹', name: '铁甲熔火帝皇', label: '铁甲熔火帝皇-枫丹' },
-  // 纳塔
-  { region: '纳塔', name: '金焰绒翼龙暴君', label: '金焰绒翼龙暴君-纳塔' },
-  { region: '纳塔', name: '灵觉隐修的迷者', label: '灵觉隐修的迷者-纳塔' },
-  { region: '纳塔', name: '秘源机兵·构型械', label: '秘源机兵·构型械-纳塔' },
-  { region: '纳塔', name: '秘源机兵·统御械', label: '秘源机兵·统御械-纳塔' },
-  { region: '纳塔', name: '熔岩辉龙像', label: '熔岩辉龙像-纳塔' },
-  { region: '纳塔', name: '深邃摹结株', label: '深邃摹结株-纳塔' },
-  { region: '纳塔', name: '贪食匿叶龙山王', label: '贪食匿叶龙山王-纳塔' },
-  // 挪德卡莱
-  { region: '挪德卡莱', name: '蕴光月守宫', label: '蕴光月守宫-挪德卡莱' },
-  { region: '挪德卡莱', name: '深黯魇语之主', label: '深黯魇语之主-挪德卡莱' },
-  { region: '挪德卡莱', name: '超重型陆巡舰·机动战垒', label: '超重型陆巡舰·机动战垒-挪德卡莱' },
-  { region: '挪德卡莱', name: '霜夜巡天灵主', label: '霜夜巡天灵主-挪德卡莱' },
-  { region: '挪德卡莱', name: '蕴光月幻蝶', label: '蕴光月幻蝶-挪德卡莱' },
-  { region: '挪德卡莱', name: '重拳出击鸭', label: '重拳出击鸭-挪德卡莱' },
-  // 至冬
-  { region: '至冬', name: '不灭衍生造物', label: '不灭衍生造物-至冬' },
-  { region: '至冬', name: '嵌合翼骏狮', label: '嵌合翼骏狮-至冬' },
-  { region: '至冬', name: '游雪的护刃', label: '游雪的护刃-至冬' },
-]
+// 讨伐首领候选（地区 → 首领）不在前端内置：由后端 `/bettergi/boss-catalog` 扫描 BetterGI
+// 的路径资产 `GameTask/AutoBoss/Assets/Pathing` 得出（每个可讨伐首领都带一份，文件名前缀
+// 即 AutoBossName），BGI 新增首领后前端无需改代码即可选到。value 存首领名（BGI
+// AutoBossName 语义，留空=不指定，由 BGI 按配置决定默认），显示「首领名称-地区」
+// 便于区分同名首领。
 
 // 周日/限时奖励序号候选：与 BGI 原生下拉（SundaySelectedValueList = ["", "1", "2", "3"]）一致。
 // 0 与空串在 BGI 中都表示“默认/不指定”。

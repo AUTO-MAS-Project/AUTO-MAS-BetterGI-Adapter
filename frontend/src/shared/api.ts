@@ -5,6 +5,8 @@ type Method = 'GET' | 'POST'
 
 export type Option = { label: string; value: string }
 export type Domain = { name: string; region: string; category: string; rewards: string[] }
+/** 自动首领讨伐的候选首领（后端 `/bettergi/boss-catalog` 扫描 BGI 路径资产得出）。 */
+export type Boss = { name: string; region: string }
 type AccountContext = { rootConfigured: boolean; gamePath: string }
 
 export class RequestError extends Error {
