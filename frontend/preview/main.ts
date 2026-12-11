@@ -63,7 +63,17 @@ function clickRow(label: string) {
   return Boolean(row)
 }
 
+/** 截图用：冻结/压平弹窗的缩放动画，否则虚拟时间下会拍到 scale 中间态。 */
+function flattenModalAnimation() {
+  const style = document.createElement('style')
+  style.textContent =
+    '.ant-modal { transform: none !important; opacity: 1 !important; animation: none !important; }' +
+    '.ant-modal-mask { opacity: 0.45 !important; animation: none !important; }'
+  document.head.appendChild(style)
+}
+
 async function runScene() {
+  flattenModalAnimation()
   await wait(500)
   if (scene === 'settings') {
     clickRow('自动秘境')
@@ -76,6 +86,7 @@ async function runScene() {
   } else if (scene === 'team') {
     const row = document.querySelector('.bgi-team-row') as HTMLElement | undefined
     ;(row?.querySelector('button') as HTMLElement | undefined)?.click()
+    await wait(1200)
   } else if (scene === 'leyline' || scene === 'leyline-daily') {
     clickRow('自动地脉花')
     await wait(800)

@@ -44,6 +44,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAccountUid": "账号 UID",
   "plugins.bettergi_adapter.panel.editor.bettergiBattleParty": "通用战斗队伍",
   "plugins.bettergi_adapter.panel.editor.bettergiBattleStrategy": "通用战斗策略",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamStrategyColumn": "战斗策略",
   "plugins.bettergi_adapter.panel.editor.bettergiChannelGlobal": "国际服",
   "plugins.bettergi_adapter.panel.editor.bettergiColDomain": "秘境",
   "plugins.bettergi_adapter.panel.editor.bettergiColParty": "队伍",

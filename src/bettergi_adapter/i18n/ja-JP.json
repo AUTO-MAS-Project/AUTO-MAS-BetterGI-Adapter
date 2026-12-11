@@ -44,6 +44,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAccountUid": "アカウント UID",
   "plugins.bettergi_adapter.panel.editor.bettergiBattleParty": "共通戦闘パーティー",
   "plugins.bettergi_adapter.panel.editor.bettergiBattleStrategy": "共通戦闘ストラテジー",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamStrategyColumn": "戦闘ストラテジー",
   "plugins.bettergi_adapter.panel.editor.bettergiChannelGlobal": "グローバル",
   "plugins.bettergi_adapter.panel.editor.bettergiColDomain": "秘境",
   "plugins.bettergi_adapter.panel.editor.bettergiColParty": "パーティ",

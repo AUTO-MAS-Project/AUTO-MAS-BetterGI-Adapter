@@ -44,6 +44,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiAccountUid": "Account UID",
   "plugins.bettergi_adapter.panel.editor.bettergiBattleParty": "Battle party",
   "plugins.bettergi_adapter.panel.editor.bettergiBattleStrategy": "Battle strategy",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamStrategyColumn": "Battle strategy",
   "plugins.bettergi_adapter.panel.editor.bettergiChannelGlobal": "International",
   "plugins.bettergi_adapter.panel.editor.bettergiColDomain": "Domain",
   "plugins.bettergi_adapter.panel.editor.bettergiColParty": "Party",

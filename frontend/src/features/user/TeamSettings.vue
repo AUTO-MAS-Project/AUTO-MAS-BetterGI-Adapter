@@ -324,30 +324,34 @@ const bossesInRegion = (region?: string): Option[] =>
           @cancel="closeModal"
         >
           <div v-if="draft" class="bgi-stack">
-            <a-row :gutter="[16, 0]">
-              <a-col :xs="24" :md="8">
-                <a-form-item :label="t('bettergiTeamNameColumn')">
-                  <a-input v-model:value="form.name" size="large" :disabled="disabled" />
-                </a-form-item>
-              </a-col>
-              <a-col :xs="24" :md="8">
-                <a-form-item :label="t('bettergiBattleStrategy')">
-                  <a-select
-                    v-model:value="form.strategy"
-                    size="large"
-                    show-search
-                    option-filter-prop="label"
-                    :options="draftStrategyOptions"
-                    :disabled="disabled"
-                  />
-                </a-form-item>
-              </a-col>
-              <a-col :xs="24" :md="8">
-                <a-form-item :label="t('bettergiTeamNoteColumn')">
-                  <a-input v-model:value="form.note" size="large" :disabled="disabled" />
-                </a-form-item>
-              </a-col>
-            </a-row>
+            <!-- 显式 vertical：不依赖外层 form 的 layout，否则弹窗里会出现
+                 「文字在左、控件在右」的横向排布（与左右两列不一致） -->
+            <a-form layout="vertical" class="bgi-team-form">
+              <a-row :gutter="[16, 0]">
+                <a-col :xs="24" :md="8">
+                  <a-form-item :label="t('bettergiTeamNameColumn')">
+                    <a-input v-model:value="form.name" size="large" :disabled="disabled" />
+                  </a-form-item>
+                </a-col>
+                <a-col :xs="24" :md="8">
+                  <a-form-item :label="t('bettergiTeamStrategyColumn')">
+                    <a-select
+                      v-model:value="form.strategy"
+                      size="large"
+                      show-search
+                      option-filter-prop="label"
+                      :options="draftStrategyOptions"
+                      :disabled="disabled"
+                    />
+                  </a-form-item>
+                </a-col>
+                <a-col :xs="24" :md="8">
+                  <a-form-item :label="t('bettergiTeamNoteColumn')">
+                    <a-input v-model:value="form.note" size="large" :disabled="disabled" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+            </a-form>
 
             <a-alert type="info" show-icon :message="t('bettergiTeamSceneDialogTip')" />
 
