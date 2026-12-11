@@ -50,7 +50,8 @@ const multiOptions = computed(() => {
 
 const selectOptions = computed<Option[]>(() => {
   const items: Option[] = []
-  if (!choices.value.some(item => item.value === '')) {
+  // 候选自带默认档时（如奖励列的 0）不再追加空值默认项，否则下拉里会出现两个「默认」
+  if (!props.field.ownDefault && !choices.value.some(item => item.value === '')) {
     items.push({ value: '', label: props.editor.t('defaultValue') })
   }
   if (selected.value && !choices.value.some(item => item.value === selected.value)) {

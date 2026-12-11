@@ -71,6 +71,16 @@ async function runScene() {
   } else if (scene === 'team') {
     const row = document.querySelector('.bgi-team-row') as HTMLElement | undefined
     ;(row?.querySelector('button') as HTMLElement | undefined)?.click()
+  } else if (scene === 'reward') {
+    const rows = document.querySelectorAll('.group-row')
+    ;(rows[3] as HTMLElement | undefined)?.click()
+    await wait(700)
+    clickTab('每周秘境')
+    await wait(600)
+    const firstRow = document.querySelectorAll('.bettergi-weekly-table .ant-table-row')[0]
+    const selector = firstRow?.querySelector('.ant-select-selector') as HTMLElement | undefined
+    selector?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    selector?.click()
   } else if (scene === 'projects') {
     document.querySelector('.bgi-project-toolbar')?.scrollIntoView({ block: 'start' })
   } else if (scene === 'strategy') {

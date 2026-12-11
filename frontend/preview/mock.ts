@@ -43,6 +43,13 @@ const DOMAINS = [
   { name: '无妄引咎密宫', region: '璃月', category: 'ForgeryDomain', rewards: ['追忆之注连', '绝缘之旗印'] },
   { name: '华池岩岫', region: '璃月', category: 'MasteryDomain', rewards: ['「勤劳」的教导', '「黄金」的哲学'] },
   { name: '缘觉塔', region: '须弥', category: 'MasteryDomain', rewards: ['「诤言」的教导', '「巧思」的哲学'] },
+  // 真实 tp.json 里的至冬锻造本（用于覆盖「至冬」这批新秘境）
+  {
+    name: '妄念的创痕',
+    region: '至冬',
+    category: 'ForgeryDomain',
+    rewards: ['苍星军势的征服', '藏窖灵浆的恣意', '凛雪帝皇的辞决'],
+  },
   { name: '罪祸的终末', region: '枫丹', category: 'BlessDomain', rewards: [] },
   { name: '深水的流露', region: '枫丹', category: 'ForgeryDomain', rewards: ['昔时之歌', '黄金剧团'] },
   { name: '虹灵的净土', region: '纳塔', category: 'BlessDomain', rewards: [] },
@@ -155,7 +162,7 @@ export function createPanel(): PluginPanelContext {
         WeeklyDomainEnabled: true,
         PartyName: '主队',
         StrategyName: '',
-        DomainName: '华池岩岫',
+        DomainName: '妄念的创痕',
         SundayWeeklySelectedValue: '1',
         MondayPartyName: '主队',
         MondayStrategyName: '',

@@ -123,8 +123,13 @@ function options(field: DragonSettingField): Option[] {
   return field.options ?? []
 }
 
-const weeklyField = (key: string, label: string, type: DragonSettingField['type']) =>
-  ({ key, label, type }) as DragonSettingField
+const weeklyField = (
+  key: string,
+  label: string,
+  type: DragonSettingField['type'],
+  extra: Partial<DragonSettingField> = {}
+) =>
+  ({ key, label, type, ...extra }) as DragonSettingField
 
 /** 周表列定义：执行列只在有 runKey 的行存在时出现（default 行没有执行开关）。 */
 function weeklyColumns(section: DragonSettingSection) {
@@ -415,7 +420,11 @@ async function refresh() {
                   v-else-if="column.key === 'reward'"
                   hide-label
                   :editor="editor"
-                  :field="weeklyField(record.rewardKey, 'bettergiColReward', 'select')"
+                  :field="
+                    weeklyField(record.rewardKey, 'bettergiColReward', 'select', {
+                      ownDefault: true,
+                    })
+                  "
                   :value="String(data.dragon?.[record.rewardKey] || '0')"
                   :options="rewards(record)"
                   :disabled="disabled || !sectionEnabled(section) || !rewardEnabled(record)"

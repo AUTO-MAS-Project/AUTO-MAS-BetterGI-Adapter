@@ -12,6 +12,8 @@ export type DragonSettingField = {
   options?: { label: string; value: string }[]
   /** select 是否开启搜索过滤（首领等大候选集用） */
   searchable?: boolean
+  /** options 已自带「默认」档（如每周秘境奖励用 0 表示默认）：不再追加空值默认项 */
+  ownDefault?: boolean
   /** BGI 原生灰色说明（帮助文案），渲染为 label 右侧的 help 图标 */
   help?: string
   /** bool 反向显示/写回（true=界面勾选时存 false；用于「原粹树脂耗尽模式」等反义开关） */
