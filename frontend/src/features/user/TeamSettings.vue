@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import draggable from 'vuedraggable'
 import {
-  ArrowDownOutlined,
-  ArrowUpOutlined,
   CopyOutlined,
   DeleteOutlined,
+  EditOutlined,
+  FolderOpenOutlined,
+  HolderOutlined,
   PlusOutlined,
-  SaveOutlined,
 } from '@ant-design/icons-vue'
-import { SectionCard, SwitchTile } from '@auto-mas/ui'
+import { NoData, SectionCard, SwitchTile } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
 import type { Domain, Option } from '../../shared/api'
 import { assertSaved, configChanges, type Value } from '../../shared/operations'
@@ -18,6 +19,7 @@ import {
   LEY_LINE_TYPE_OPTIONS,
 } from '../../shared/groupSettingsSchema'
 import { move, parseList } from '../../shared/queue'
+import type { OpenTarget } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
 
 type Scene = 'domain' | 'leyline' | 'boss'
@@ -40,6 +42,8 @@ const props = defineProps<{
   domains: Domain[]
   disabled: boolean
   t: (key: string) => string
+  /** 打开 BetterGI 目录（「打开策略目录」用；缺省时不渲染该按钮） */
+  openTarget?: (key: OpenTarget) => void
 }>()
 
 const { panel, runOperation } = props.editor
@@ -53,6 +57,7 @@ const oneDragon = computed(() => config.value.OneDragon ?? {})
 const rows = computed(() => parseList<Team>(oneDragon.value.Teams))
 const draft = ref<Team>()
 const index = ref<number>()
+const modalOpen = ref(false)
 const validation = ref('')
 const activeScene = ref<Scene>('domain')
 
@@ -85,6 +90,9 @@ const empty = (): Team => ({
   scenes: { domain: [], leyline: [], boss: [] },
 })
 
+/** 弹窗表单的绑定源：`draft` 未就绪时给一份空壳，避免模板里满地可选链。 */
+const form = computed<Team>(() => draft.value ?? empty())
+
 function update(fields: Record<string, Value>) {
   void runOperation(async () => {
     assertSaved(await panel.saveConfig(configChanges('OneDragon', fields)))
@@ -102,6 +110,38 @@ function edit(at?: number) {
   const row = at === undefined ? empty() : (JSON.parse(JSON.stringify(rows.value[at])) as Team)
   row.scenes = { ...empty().scenes, ...row.scenes }
   draft.value = row
+  modalOpen.value = true
+}
+
+function closeModal() {
+  modalOpen.value = false
+  draft.value = undefined
+}
+
+/** 拖拽排序：只算新顺序，`@end` 时整表落库（与队列列表同口径）。 */
+function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
+  const { oldIndex, newIndex } = event
+  if (oldIndex == null || newIndex == null || oldIndex === newIndex) return
+  if (disabled.value) return
+  persist(move(rows.value, oldIndex, newIndex))
+}
+
+/** 行内场景摘要：把已配条件渲染成标签（与 v5.10.0-beta.1 一致）。 */
+function sceneTags(team: Team): { key: string; text: string }[] {
+  const tags: { key: string; text: string }[] = []
+  const push = (kind: Scene, condition: Condition) => {
+    const text =
+      kind === 'domain'
+        ? [condition.region, condition.domain].filter(Boolean).join(' / ')
+        : kind === 'leyline'
+          ? [condition.country, condition.type].filter(Boolean).join(' / ')
+          : [condition.region, condition.boss].filter(Boolean).join(' / ')
+    if (text) tags.push({ key: `${kind}:${text}`, text })
+  }
+  for (const condition of team.scenes.domain ?? []) push('domain', condition)
+  for (const condition of team.scenes.leyline ?? []) push('leyline', condition)
+  for (const condition of team.scenes.boss ?? []) push('boss', condition)
+  return tags
 }
 
 function submit() {
@@ -134,7 +174,8 @@ function submit() {
       : rows.value.map((row, at) => (at === editing ? team : row))
   void runOperation(async () => {
     assertSaved(await panel.saveConfig(configChanges('OneDragon', { Teams: JSON.stringify(next) })))
-    draft.value = undefined
+    // 只有落库成功才关弹窗：失败时保留草稿让用户接着改
+    closeModal()
   })
 }
 
@@ -189,78 +230,110 @@ const bossesInRegion = (region?: string): Option[] =>
       />
 
       <div v-if="oneDragon.IfUseTeams" class="bgi-stack">
-        <div v-if="rows.length" class="bgi-team-list">
-          <div
-            v-for="(row, at) in rows"
-            :key="at"
-            class="bgi-team-row"
-            :class="{
-              'bgi-team-row--selected': !!draft && index === at,
-              'bgi-team-row--disabled': row.enabled === false,
-            }"
-          >
-            <a-checkbox
-              :checked="row.enabled !== false"
-              :disabled="disabled"
-              @change="(event: { target: { checked: boolean } }) => toggle(at, event.target.checked)"
-            />
-            <button type="button" class="bgi-team-title" :disabled="disabled" @click="edit(at)">
-              {{ row.name }}
-            </button>
-            <a-tag v-if="row.note" color="default">{{ row.note }}</a-tag>
-            <a-space size="small">
-              <a-button
-                size="small"
-                :disabled="disabled || at === 0 || !!draft"
-                @click="persist(move(rows, at, at - 1))"
-              >
-                <template #icon><ArrowUpOutlined /></template>
-              </a-button>
-              <a-button
-                size="small"
-                :disabled="disabled || at === rows.length - 1 || !!draft"
-                @click="persist(move(rows, at, at + 1))"
-              >
-                <template #icon><ArrowDownOutlined /></template>
-              </a-button>
-              <a-button
-                size="small"
-                :disabled="disabled || !!draft"
-                @click="persist([...rows.slice(0, at + 1), row, ...rows.slice(at + 1)])"
-              >
-                <template #icon><CopyOutlined /></template>
-              </a-button>
-              <a-button
-                size="small"
-                danger
-                :disabled="disabled || !!draft"
-                @click="persist(rows.filter((_, idx) => idx !== at))"
-              >
-                <template #icon><DeleteOutlined /></template>
-              </a-button>
-            </a-space>
-          </div>
-        </div>
-
-        <div v-if="!draft">
+        <div class="bgi-team-toolbar">
           <a-button type="primary" :disabled="disabled" @click="edit()">
             <template #icon><PlusOutlined /></template>
             {{ t('bettergiTeamAdd') }}
           </a-button>
+          <a-button v-if="openTarget" :disabled="disabled" @click="openTarget('autoFight')">
+            <template #icon><FolderOpenOutlined /></template>
+            {{ t('bettergiTeamOpenStrategyDir') }}
+          </a-button>
         </div>
 
-        <a-card v-else size="small">
-          <div class="bgi-stack">
+        <NoData v-if="!rows.length" :description="t('bettergiTeamEmpty')" />
+        <draggable
+          v-else
+          :model-value="rows"
+          item-key="name"
+          handle=".bgi-team-drag"
+          :animation="200"
+          :disabled="disabled || modalOpen"
+          class="bgi-team-list"
+          @end="onDragEnd"
+        >
+          <template #item="{ element, index: at }: { element: Team; index: number }">
+            <div
+              class="bgi-team-row"
+              :class="{
+                'bgi-team-row--selected': modalOpen && index === at,
+                'bgi-team-row--disabled': element.enabled === false,
+              }"
+            >
+              <span class="bgi-team-drag" :title="t('bettergiTeamDragTip')">
+                <HolderOutlined />
+              </span>
+              <a-checkbox
+                :checked="element.enabled !== false"
+                :disabled="disabled"
+                @change="
+                  (event: { target: { checked: boolean } }) => toggle(at, event.target.checked)
+                "
+              />
+              <button type="button" class="bgi-team-title" :disabled="disabled" @click="edit(at)">
+                {{ element.name }}
+              </button>
+              <a-tag v-if="element.note" color="default">{{ element.note }}</a-tag>
+              <span class="bgi-team-scenes">
+                <a-tag
+                  v-for="tag in sceneTags(element)"
+                  :key="tag.key"
+                  size="small"
+                  class="bgi-team-scene-tag"
+                >
+                  {{ tag.text }}
+                </a-tag>
+              </span>
+              <a-space size="small">
+                <a-tooltip :title="t('bettergiTeamEdit')">
+                  <a-button size="small" :disabled="disabled" @click="edit(at)">
+                    <template #icon><EditOutlined /></template>
+                  </a-button>
+                </a-tooltip>
+                <a-tooltip :title="t('bettergiTeamDuplicate')">
+                  <a-button
+                    size="small"
+                    :disabled="disabled"
+                    @click="persist([...rows.slice(0, at + 1), element, ...rows.slice(at + 1)])"
+                  >
+                    <template #icon><CopyOutlined /></template>
+                  </a-button>
+                </a-tooltip>
+                <a-tooltip :title="t('bettergiTeamDelete')">
+                  <a-button
+                    size="small"
+                    danger
+                    :disabled="disabled"
+                    @click="persist(rows.filter((_, idx) => idx !== at))"
+                  >
+                    <template #icon><DeleteOutlined /></template>
+                  </a-button>
+                </a-tooltip>
+              </a-space>
+            </div>
+          </template>
+        </draggable>
+
+        <a-modal
+          v-model:open="modalOpen"
+          :title="index === undefined ? t('bettergiTeamAdd') : t('bettergiTeamEditTitle')"
+          :width="760"
+          :ok-text="t('save')"
+          :cancel-text="t('cancel')"
+          @ok="submit"
+          @cancel="closeModal"
+        >
+          <div v-if="draft" class="bgi-stack">
             <a-row :gutter="[16, 0]">
               <a-col :xs="24" :md="8">
                 <a-form-item :label="t('bettergiTeamNameColumn')">
-                  <a-input v-model:value="draft.name" size="large" :disabled="disabled" />
+                  <a-input v-model:value="form.name" size="large" :disabled="disabled" />
                 </a-form-item>
               </a-col>
               <a-col :xs="24" :md="8">
                 <a-form-item :label="t('bettergiBattleStrategy')">
                   <a-select
-                    v-model:value="draft.strategy"
+                    v-model:value="form.strategy"
                     size="large"
                     show-search
                     option-filter-prop="label"
@@ -271,7 +344,7 @@ const bossesInRegion = (region?: string): Option[] =>
               </a-col>
               <a-col :xs="24" :md="8">
                 <a-form-item :label="t('bettergiTeamNoteColumn')">
-                  <a-input v-model:value="draft.note" size="large" :disabled="disabled" />
+                  <a-input v-model:value="form.note" size="large" :disabled="disabled" />
                 </a-form-item>
               </a-col>
             </a-row>
@@ -282,7 +355,7 @@ const bossesInRegion = (region?: string): Option[] =>
               <a-tab-pane v-for="scene in scenes" :key="scene.kind" :tab="t(scene.label)">
                 <div class="bgi-stack">
                   <div
-                    v-for="(condition, at) in draft.scenes[scene.kind]"
+                    v-for="(condition, at) in form.scenes[scene.kind]"
                     :key="at"
                     class="bgi-condition-row"
                   >
@@ -382,7 +455,7 @@ const bossesInRegion = (region?: string): Option[] =>
                             block
                             size="large"
                             :disabled="disabled"
-                            @click="draft.scenes[scene.kind].splice(at, 1)"
+                            @click="form.scenes[scene.kind].splice(at, 1)"
                           >
                             <template #icon><DeleteOutlined /></template>
                             {{ t('remove') }}
@@ -393,7 +466,7 @@ const bossesInRegion = (region?: string): Option[] =>
                   </div>
 
                   <div>
-                    <a-button :disabled="disabled" @click="draft.scenes[scene.kind].push({})">
+                    <a-button :disabled="disabled" @click="form.scenes[scene.kind].push({})">
                       <template #icon><PlusOutlined /></template>
                       {{ t(scene.add) }}
                     </a-button>
@@ -403,16 +476,8 @@ const bossesInRegion = (region?: string): Option[] =>
             </a-tabs>
 
             <a-alert v-if="validation" type="error" show-icon :message="validation" />
-
-            <a-space>
-              <a-button type="primary" :disabled="disabled" @click="submit">
-                <template #icon><SaveOutlined /></template>
-                {{ t('save') }}
-              </a-button>
-              <a-button @click="draft = undefined">{{ t('cancel') }}</a-button>
-            </a-space>
           </div>
-        </a-card>
+        </a-modal>
       </div>
     </div>
   </SectionCard>
@@ -445,6 +510,33 @@ const bossesInRegion = (region?: string): Option[] =>
 
 .bgi-team-row--disabled .bgi-team-title {
   opacity: 0.55;
+}
+
+.bgi-team-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 拖拽热区：只这一小块能拖，行内按钮与勾选不误触 */
+.bgi-team-drag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--ant-color-text-quaternary);
+  cursor: grab;
+}
+
+.bgi-team-scenes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bgi-team-scene-tag {
+  margin-inline-end: 0;
 }
 
 .bgi-team-title {

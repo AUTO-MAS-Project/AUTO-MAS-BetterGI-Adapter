@@ -257,6 +257,25 @@ class BetterGIGameInfoOut(OutBase):
     )
 
 
+BetterGIOpenTarget = Literal[
+    "repo",
+    "jsScript",
+    "autoPathing",
+    "oneDragon",
+    "scriptGroup",
+    "keyMouseScript",
+    "autoFight",
+    "exe",
+]
+
+
+class BetterGIOpenPathIn(BaseModel):
+    """打开 BetterGI 目录 / 启动主程序（只传固定键，不传路径）"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    key: BetterGIOpenTarget = Field(..., description="目标键（固定枚举）")
+
+
 router = APIRouter()
 logger = get_logger("托管管理 API")
 
@@ -680,6 +699,42 @@ async def get_bettergi_script_dirs_api(scriptId: str) -> BetterGIScriptDirsOut:
             keyMouseScriptDir=None,
             autoFightDir=None,
             exePath=None,
+        )
+
+
+@router.post(
+    "/bettergi/open-path",
+    tags=["BetterGI"],
+    summary="在资源管理器中打开 BetterGI 目录，或启动 BetterGI 主程序",
+    response_model=OutBase,
+    status_code=200,
+)
+async def open_bettergi_path_api(req: BetterGIOpenPathIn = Body(...)) -> OutBase:
+    """按固定键打开 BetterGI 常用目录，或启动 BetterGI 本体。
+
+    刻意让调用方只能传 ``key``：目标一律由后端按该托管的 ``RootPath`` 现算，前端无法
+    让宿主打开自己指定的路径或程序。``exe`` 对应「打开 BetterGI」——其 GUI 内含
+    调度器/一条龙入口。
+
+    不声明 ``x-auto-mas-mcp``：这是会在桌面弹出窗口 / 启动程序的本地副作用操作，
+    不开放给 MCP 工具面。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        target = bettergi_api.open_script_path(req.scriptId, req.key)
+        return OutBase(code=200, status="success", message=f"已打开 {target}")
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"open_bettergi_path_api失败: {type(e).__name__}: {e}"
+        )
+        return OutBase(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
         )
 
 

@@ -16,6 +16,7 @@ import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import { pathingDisplayName, type Entry } from '../../shared/queue'
 import type { Catalogs, PathingTreeNode } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
+import AddGroupModal from './AddGroupModal.vue'
 
 type Project = {
   name?: string
@@ -25,6 +26,8 @@ type Project = {
   status?: string
   schedule?: string
   runNum?: number
+  allowJsNotification?: boolean
+  allowJsHTTPHash?: string
   jsScriptSettingsObject?: Record<string, Value>
 }
 type GroupJson = { projects?: Project[] }
@@ -63,7 +66,10 @@ const group = ref<GroupJson>()
 const loadError = ref('')
 const loading = ref(false)
 const kind = ref('js')
-const pick = ref<string>()
+/** 待加入的候选（可多选：一次把多个脚本/路径/录制追加进当前配置组）。 */
+const pick = ref<string[]>([])
+/** 「添加脚本」弹窗（复用加入一条龙的候选面板，只挑脚本类） */
+const addOpen = ref(false)
 const editing = ref<number>()
 const modalOpen = ref(false)
 const modalLoading = ref(false)
@@ -124,15 +130,24 @@ function makeProject(sourceKind: string, value: string): Project {
   const label = sources.value
     .find(source => source.value === sourceKind)
     ?.options.find(option => option.value === value)?.label
-  return {
-    type: sourceKind === 'js' ? 'Javascript' : sourceKind === 'keymouse' ? 'KeyMouse' : 'Pathing',
+  const type =
+    sourceKind === 'js' ? 'Javascript' : sourceKind === 'keymouse' ? 'KeyMouse' : 'Pathing'
+  const project: Project = {
+    type,
     name: sourceKind === 'pathing' ? `${file}.json` : (label ?? value),
     folderName: sourceKind === 'pathing' ? segments.join('/') : value,
     status: 'Enabled',
     schedule: 'Daily',
     runNum: 1,
-    jsScriptSettingsObject: {},
   }
+  // 与 v5.10.0-beta.1 的 toScriptGroupProjectRow 同口径：脚本/录制项目带上通知与
+  // HTTP 哈希两个字段（缺字段时 BGI 侧按默认值走，但落库形态就与上游不一致了）。
+  if (type !== 'Pathing') {
+    project.allowJsNotification = true
+    project.allowJsHTTPHash = ''
+  }
+  if (type === 'Javascript') project.jsScriptSettingsObject = {}
+  return project
 }
 
 async function load() {
@@ -162,24 +177,46 @@ async function load() {
 
 watch(() => `${props.row.kind}:${props.name}`, () => void load(), { immediate: true })
 
+/** 把一份行数组整份落库（projects 顺序 + 各项目设置 → per-user 副本）。 */
+async function saveRows(next: Row[]) {
+  const body = next.map((row, index) => {
+    const { rowUid: _dropped, ...rest } = row
+    void _dropped
+    return { ...rest, index: index + 1 }
+  })
+  await post('script-group/save', {
+    name: props.name,
+    data: { ...(group.value ?? {}), projects: body },
+  })
+  group.value = { ...(group.value ?? {}), projects: body }
+  rows.value = next
+}
+
 /** 落库：整份配置组 json（projects 顺序 + 各项目设置）写 per-user 副本。 */
 async function persist(next: Row[]): Promise<boolean> {
   let saved = false
   await runOperation(async () => {
-    const body = next.map((row, index) => {
-      const { rowUid: _dropped, ...rest } = row
-      void _dropped
-      return { ...rest, index: index + 1 }
-    })
-    await post('script-group/save', {
-      name: props.name,
-      data: { ...(group.value ?? {}), projects: body },
-    })
-    group.value = { ...(group.value ?? {}), projects: body }
-    rows.value = next
+    await saveRows(next)
     saved = true
   })
   return saved
+}
+
+/**
+ * 乐观写入：先改界面再落盘，失败回滚（与 v5.10.0-beta.1 `addProjects` 同口径）。
+ * 只在"批量添加"这类**操作后立刻要看到结果**的路径上用；删除/排序仍走 `persist`。
+ */
+function persistOptimistic(next: Row[]): void {
+  const previous = rows.value
+  rows.value = next
+  void runOperation(async () => {
+    try {
+      await saveRows(next)
+    } catch (cause) {
+      rows.value = previous
+      throw cause
+    }
+  })
 }
 
 function selectRow(row: Row, index: number, event: MouseEvent) {
@@ -299,15 +336,24 @@ async function saveProject() {
 }
 
 function addProject() {
-  const value = pick.value
-  if (!value) return
-  pick.value = undefined
-  void persist([...rows.value, makeRow(makeProject(kind.value, value))])
+  const values = pick.value
+  if (!values.length) return
+  pick.value = []
+  persistOptimistic([...rows.value, ...values.map(value => makeRow(makeProject(kind.value, value)))])
 }
 
 function addProjects(items: Project[]) {
   if (!items.length) return
-  void persist([...rows.value, ...items.map(makeRow)])
+  persistOptimistic([...rows.value, ...items.map(makeRow)])
+}
+
+/** 弹窗里挑中的脚本类候选 → project 行（与行内单个添加同一套 makeProject 口径）。 */
+function addScripts(items: { kind: string; key: string }[]) {
+  if (!items.length) return
+  persistOptimistic([
+    ...rows.value,
+    ...items.map(item => makeRow(makeProject(item.kind, item.key))),
+  ])
 }
 
 function removeSelected() {
@@ -337,13 +383,23 @@ function toggleStatus(at: number, checked: boolean) {
 }
 
 /** 供父级「添加脚本到配置组」流程调用。 */
-defineExpose({ addProjects })
+/** 供父级「添加脚本到配置组」流程调用的对外面（与上游同名）。 */
+defineExpose({
+  reload: load,
+  addProjects,
+  removeSelectedProjects: removeSelected,
+  clearProjects,
+})
 </script>
 
 <template>
   <div class="bgi-project-shell">
     <div v-if="editable" class="bgi-project-toolbar">
       <a-space size="small">
+        <a-button size="small" :disabled="standalone" @click="addOpen = true">
+          <template #icon><PlusOutlined /></template>
+          {{ t('bettergiAddScriptsTitle') }}
+        </a-button>
         <a-button size="small" danger :disabled="!selected.size" @click="removeSelected">
           <template #icon><DeleteOutlined /></template>
           {{ t('bettergiProjectRemoveScript') }}
@@ -366,21 +422,24 @@ defineExpose({ addProjects })
             size="large"
             :options="sourceOptions"
             :disabled="disabled"
-            @change="pick = undefined"
+            @change="pick = []"
           />
         </a-form-item>
       </a-col>
       <a-col :xs="24" :sm="11">
         <a-form-item :label="t('project')">
           <a-select
-            v-model:value="pick"
+            mode="multiple"
             size="large"
             show-search
             allow-clear
             option-filter-prop="label"
-            :placeholder="t('choose')"
+            :max-tag-count="3"
+            :placeholder="t('bettergiProjectAddScript')"
+            :value="pick"
             :options="projectOptions"
             :disabled="disabled"
+            @change="(values: unknown) => (pick = Array.isArray(values) ? values.map(String) : [])"
           />
         </a-form-item>
       </a-col>
@@ -390,7 +449,7 @@ defineExpose({ addProjects })
             type="primary"
             size="large"
             block
-            :disabled="disabled || !pick"
+            :disabled="disabled || !pick.length"
             @click="addProject"
           >
             <template #icon><PlusOutlined /></template>
@@ -502,6 +561,16 @@ defineExpose({ addProjects })
         </a-tab-pane>
       </a-tabs>
     </a-modal>
+
+    <!-- 添加脚本：与「添加配置组」共用同一套候选面板（projects 模式只挑 JS / 录制 / 地图追踪） -->
+    <AddGroupModal
+      v-model:open="addOpen"
+      :catalogs="catalogs"
+      :disabled="disabled"
+      :t="t"
+      mode="projects"
+      @add-scripts="addScripts"
+    />
   </div>
 </template>
 

@@ -2,7 +2,7 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { HistoryOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue'
 import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
-import { FieldLabelWithHint, SectionCard } from '@auto-mas/ui'
+import { FieldLabelWithHint, NoData, SectionCard } from '@auto-mas/ui'
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
 import { useBetterGiAccount, type Domain, type Option } from '../../shared/api'
 import {
@@ -24,7 +24,13 @@ import GroupSettings from './GroupSettings.vue'
 import GroupProjects from './GroupProjects.vue'
 import GameClient from './GameClient.vue'
 import SettingInput from './SettingInput.vue'
+import SettingsPicker from './SettingsPicker.vue'
 import TeamSettings from './TeamSettings.vue'
+import { useGroupSettings } from './useGroupSettings'
+import {
+  BUILTIN_GROUP_SETTING_SECTIONS,
+  type DragonSettingField,
+} from '../../shared/groupSettingsSchema'
 
 /**
  * 账号编辑整页：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
@@ -69,6 +75,70 @@ const oneDragon = computed(() => config.value.OneDragon ?? {})
 
 const nameLocked = computed(() => selected.value?.kind === 'builtin')
 const projectGroupName = computed(() => (selected.value ? queue.groupName(selected.value) : ''))
+
+/**
+ * 内置组设置状态挂在这里（而不是面板内部）：
+ * 内联面板与「放大」弹窗要共用同一份草稿，否则两边各写各的会互相覆盖。
+ */
+const settings = useGroupSettings(editor, {
+  group: () => (selected.value?.kind === 'builtin' ? selected.value.name : ''),
+  instance: () => (selected.value ? queue.groupName(selected.value) : ''),
+  sections: () =>
+    selected.value?.kind === 'builtin'
+      ? (BUILTIN_GROUP_SETTING_SECTIONS[selected.value.name] ?? [])
+      : [],
+})
+
+/**
+ * 切行/实例改名都要重新读：步骤名由「同组行里 uid 最小者」决定，删掉首实例会让
+ * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键。
+ */
+const settingsKey = computed(() =>
+  selected.value?.kind === 'builtin'
+    ? `${selected.value.uid}:${queue.groupName(selected.value)}`
+    : ''
+)
+
+const zoomOpen = ref(false)
+watch(settingsKey, async () => {
+  zoomOpen.value = false
+  await settings.flushPending(true)
+  settings.reset()
+  if (!settingsKey.value) return
+  await settings.read()
+})
+
+/** 策略弹窗：顶部「通用战斗策略」与右栏策略字段共用同一个（field 为空即页面字段）。 */
+const strategyOpen = ref(false)
+const strategyField = ref<DragonSettingField>()
+
+const pageStrategyLabel = computed(() => {
+  const current = String(oneDragon.value.AutoBossStrategyName ?? '')
+  if (!current) return ''
+  return strategies.value.find(item => item.value === current)?.label ?? current
+})
+
+const strategyCurrent = computed(() => {
+  const field = strategyField.value
+  if (!field) return String(oneDragon.value.AutoBossStrategyName ?? '')
+  const source = field.source ?? 'dragon'
+  return String(settings.store.value[source]?.[field.key] ?? '')
+})
+
+function openStrategyPicker(field?: DragonSettingField) {
+  strategyField.value = field
+  strategyOpen.value = true
+}
+
+function confirmStrategy(value: string) {
+  const field = strategyField.value
+  strategyOpen.value = false
+  if (!field) {
+    updateOneDragon({ AutoBossStrategyName: value })
+    return
+  }
+  settings.update(field, value)
+}
 
 /** 基本信息里的账号/密码字段（BasicInfoBlock 的 extra-fields 契约）。 */
 const accountFields = computed(() => [
@@ -253,6 +323,21 @@ function removeRow(row: Entry) {
       if (result.confirmed) queue.remove(row)
     })
 }
+
+/** 批量移除：与单行移除同一套确认，确认后一次落库。 */
+function removeRows(rows: Entry[]) {
+  void panel
+    .confirm({
+      title: t('bettergiMultiRemoveTitle'),
+      message: t('bettergiMultiRemoveContent'),
+      confirmText: t('bettergiMultiRemove'),
+      cancelText: t('cancel'),
+      danger: true,
+    })
+    .then(result => {
+      if (result.confirmed) queue.removeMany(rows)
+    })
+}
 </script>
 
 <template>
@@ -417,7 +502,7 @@ function removeRow(row: Entry) {
                 />
               </a-col>
               <a-col :xs="24" :md="12">
-                <SettingInput
+                <SettingsPicker
                   :editor="editor"
                   :field="{
                     key: 'AutoBossStrategyName',
@@ -425,10 +510,10 @@ function removeRow(row: Entry) {
                     type: 'strategy',
                     help: 'bettergiBattleStrategyHint',
                   }"
-                  :value="oneDragon.AutoBossStrategyName"
-                  :options="strategies"
+                  :value="pageStrategyLabel"
                   :disabled="disabled"
-                  @change="updateOneDragon({ AutoBossStrategyName: $event })"
+                  @pick="openStrategyPicker()"
+                  @clear="updateOneDragon({ AutoBossStrategyName: '' })"
                 />
               </a-col>
             </a-row>
@@ -443,6 +528,7 @@ function removeRow(row: Entry) {
                 @rename="openRename"
                 @copy="(row: Entry) => queue.duplicate(row)"
                 @remove="removeRow"
+                @remove-many="removeRows"
               />
 
               <div class="bettergi-groups-detail-pane">
@@ -464,10 +550,10 @@ function removeRow(row: Entry) {
                   </div>
 
                   <template v-if="context?.rootConfigured">
-                    <!-- key 绑定行实例 uid：切换队列行时重建面板，避免复用上一行的本地状态 -->
+                    <!-- 状态在页面级（settings），所以不需要按 uid 重建；放大时只渲染弹窗那一份，
+                         避免同一组出现两个面板实例互相覆盖草稿 -->
                     <GroupSettings
-                      v-if="selected.kind === 'builtin'"
-                      :key="`group:${selected.uid}`"
+                      v-if="selected.kind === 'builtin' && !zoomOpen"
                       :editor="editor"
                       :group="selected.name"
                       :instance="queue.groupName(selected)"
@@ -475,9 +561,12 @@ function removeRow(row: Entry) {
                       :domains="domains"
                       :disabled="disabled"
                       :t="t"
+                      :settings="settings"
+                      :on-pick-strategy="openStrategyPicker"
+                      @zoom="zoomOpen = true"
                     />
                     <GroupProjects
-                      v-else
+                      v-else-if="selected.kind !== 'builtin'"
                       :key="`project:${selected.uid}`"
                       :editor="editor"
                       :row="selected"
@@ -504,6 +593,7 @@ function removeRow(row: Entry) {
         :domains="domains"
         :disabled="disabled"
         :t="t"
+        :open-target="catalogs.openTarget"
       />
     </a-form>
 
@@ -532,5 +622,52 @@ function removeRow(row: Entry) {
       :t="t"
       @confirm="confirmDuplicate"
     />
+
+    <!-- 放大：与内联面板共用同一个 settings 实例（同一份草稿、同一条落库链） -->
+    <a-modal
+      v-model:open="zoomOpen"
+      :footer="null"
+      :width="980"
+      :z-index="1050"
+      :title="selected ? `${t('bettergiGroupSettingsZoom')} · ${queue.label(selected)}` : t('bettergiGroupSettingsZoom')"
+    >
+      <GroupSettings
+        v-if="zoomOpen && selected && selected.kind === 'builtin'"
+        embedded
+        :editor="editor"
+        :group="selected.name"
+        :instance="queue.groupName(selected)"
+        :strategies="strategies"
+        :domains="domains"
+        :disabled="disabled"
+        :t="t"
+        :settings="settings"
+        :on-pick-strategy="openStrategyPicker"
+      />
+    </a-modal>
+
+    <!-- 策略选择：顶部字段与右栏策略共用（field 为空表示写页面字段） -->
+    <a-modal
+      v-model:open="strategyOpen"
+      :title="t('bettergiBattleStrategy')"
+      :footer="null"
+      :width="560"
+      :z-index="1100"
+    >
+      <div v-if="strategies.length" class="bgi-picker-list">
+        <a-button
+          v-for="item in strategies"
+          :key="item.value"
+          type="text"
+          block
+          class="bgi-picker-item"
+          :class="{ active: strategyCurrent === item.value }"
+          @click="confirmStrategy(item.value)"
+        >
+          {{ item.label }}
+        </a-button>
+      </div>
+      <NoData v-else :description="t('bettergiPickerSelectStrategy')" />
+    </a-modal>
   </div>
 </template>

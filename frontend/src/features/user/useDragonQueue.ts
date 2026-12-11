@@ -54,6 +54,14 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
 
   let sequence = 0
 
+  /**
+   * 战斗 4 项每实例启停的本地覆盖（行 uid → 启用）。
+   * Plan 才是真相源，但宿主 `panel.values` 要等一次往返才刷新，而目录快照加载完成
+   * 之类的事件会立刻触发队列重建；覆盖表保证用户刚点下的状态不会在重建期间被旧
+   * Plan 顶回去。按行 uid 索引：uid 在重建间稳定，改名/排序都不会串行。
+   */
+  const planOverrides = ref<Map<number, boolean>>(new Map())
+
   /** 落库条目 → 行实例：沿用已持久化 uid，缺失时才按自增序号补齐。 */
   function normalize(list: QueueRow[]): Entry[] {
     const valid = list.filter(
@@ -118,7 +126,14 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     () => [String(config.value.OneDragon?.Queue ?? ''), catalogs.signature.value].join('\u0001'),
     () => {
       const stored = parseList<QueueRow>(config.value.OneDragon?.Queue)
-      rows.value = stored.length ? normalize(stored) : seed()
+      const next = stored.length ? normalize(stored) : seed()
+      rows.value = next
+      // 丢弃已移除行实例的覆盖，避免 uid 被后续新增行复用时串到别的实例
+      if (planOverrides.value.size) {
+        for (const uid of [...planOverrides.value.keys()]) {
+          if (!next.some(row => row.uid === uid)) planOverrides.value.delete(uid)
+        }
+      }
     },
     { immediate: true }
   )
@@ -153,7 +168,15 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
 
   function enabled(row: Entry): boolean {
     if (row.kind === 'builtin') {
-      if (COMBAT_GROUPS.has(row.name)) return row.enabled !== false
+      if (COMBAT_GROUPS.has(row.name)) {
+        // 战斗 4 项按**行实例**启停，真相在 Plan 的 step.enabled：`Queue` 不给内置行
+        // 存 enabled（persist 只写非内置），所以这里必须回读 Plan，否则刷新后恒为「开」。
+        // 本地覆盖只在「点下 → Plan 回读」这段窗口内生效（宿主 values 往返才刷新）。
+        const overridden = planOverrides.value.get(row.uid)
+        if (overridden !== undefined) return overridden
+        const step = steps.value.find(item => item.name === groupName(row))
+        return !step || step.enabled !== false
+      }
       return groups.value.includes(row.name)
     }
     return row.enabled !== false
@@ -163,8 +186,8 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     return rows.value.some(row => row.kind === item.kind && row.name === item.key)
   }
 
-  function hasOther(row: Entry): boolean {
-    return rows.value.some(item => item.uid !== row.uid && item.name === row.name)
+  function hasOther(row: Entry, list: Entry[] = rows.value): boolean {
+    return list.some(item => item.uid !== row.uid && item.name === row.name)
   }
 
   /** 该行的执行层步骤名（战斗组按实例区分，其余等于基名）。 */
@@ -211,7 +234,16 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
           ? [...new Set([...groups.value, row.name])]
           : groups.value.filter(name => name !== row.name)
         if (COMBAT_GROUPS.has(row.name)) {
-          await planStepEnabled(groupName(row), next)
+          // 先记本地覆盖再落库：Plan 回读之前宿主可能因目录/队列变化重建行实例，
+          // 覆盖表保证界面停在用户刚点下的状态；落库失败则回滚。
+          const previous = enabled(row)
+          planOverrides.value.set(row.uid, next)
+          try {
+            await planStepEnabled(groupName(row), next)
+          } catch (cause) {
+            planOverrides.value.set(row.uid, previous)
+            throw cause
+          }
           await persist(
             rows.value.map(item => (item.uid === row.uid ? { ...item, enabled: next } : item)),
             { Groups: merged }
@@ -311,6 +343,74 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     })
   }
 
+  /**
+   * 批量启停：语义与逐行 `toggle` 完全一致（内置写 `Groups`、战斗 4 项写 Plan 步骤、
+   * 其余写行实例 `enabled`），但**合成一次落库**——逐行调用会各自快照 `rows.value`
+   * 后并发提交，后写覆盖先写，批量取消会互相吞掉。
+   */
+  function setEnabled(targets: Entry[], next: boolean) {
+    if (!editable.value) return
+    void runOperation(async () => {
+      const uids = new Set(
+        targets.filter(row => enabled(row) !== next).map(row => row.uid)
+      )
+      if (!uids.size) return
+      const merged = new Set(groups.value)
+      const steps: { uid: number; name: string }[] = []
+      for (const row of rows.value) {
+        if (!uids.has(row.uid) || row.kind !== 'builtin') continue
+        if (next) merged.add(row.name)
+        else merged.delete(row.name)
+        if (COMBAT_GROUPS.has(row.name)) steps.push({ uid: row.uid, name: groupName(row) })
+      }
+      // 战斗 4 项：先记本地覆盖再写 Plan 步骤，任一失败整体回滚
+      const previous = new Map<number, boolean>()
+      for (const step of steps) {
+        previous.set(step.uid, !next)
+        planOverrides.value.set(step.uid, next)
+      }
+      try {
+        for (const step of steps) await planStepEnabled(step.name, next)
+      } catch (cause) {
+        for (const [uid, value] of previous) planOverrides.value.set(uid, value)
+        throw cause
+      }
+      const updated = rows.value.map(item =>
+        uids.has(item.uid) ? { ...item, enabled: next } : item
+      )
+      await persist(updated, { Groups: [...merged], ...customFields(updated) })
+    })
+  }
+
+  /** 批量移除：与逐行 `remove` 同口径，只是合成一次写入。 */
+  function removeMany(targets: Entry[]) {
+    if (!editable.value || !targets.length) return
+    void runOperation(async () => {
+      const gone = new Set(targets.map(row => row.uid))
+      const next = rows.value.filter(row => !gone.has(row.uid))
+      const groupsGone = new Set<string>()
+      const customGone = new Set<string>()
+      for (const row of targets) {
+        if (hasOther(row, next)) continue
+        if (row.kind === 'builtin') groupsGone.add(row.name)
+        else if (CUSTOM_MEMBERS.includes(row.kind)) customGone.add(row.name)
+      }
+      const fields: Record<string, Value> = {}
+      if (groupsGone.size) {
+        fields.Groups = groups.value.filter(name => !groupsGone.has(name))
+      }
+      if (customGone.size) {
+        fields.CustomGroups = JSON.stringify(
+          customGroups.value.filter(group => !customGone.has(group.name))
+        )
+      }
+      await persist(next, fields)
+      if (selectedUid.value != null && gone.has(selectedUid.value)) {
+        selectedUid.value = undefined
+      }
+    })
+  }
+
   function clear() {
     if (!editable.value) return
     void runOperation(async () => {
@@ -334,28 +434,6 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     )
   }
 
-  /** 自定义组总开关：开启时把该账号现有自定义组一并载入管理表。 */
-  function setUseCustomGroups(checked: boolean) {
-    if (!editable.value) return
-    void runOperation(async () => {
-      const next =
-        customGroups.value.length || !checked
-          ? customGroups.value
-          : (
-              await editor.get<{ data: Group[] }>('one-dragon/custom-groups', {
-                configName: MAS_CONFIG_NAME,
-                useMasConfig: 'true',
-              })
-            ).data
-      const changes = configChanges('OneDragon', {
-        IfUseCustomGroups: checked,
-        CustomGroups: JSON.stringify(next),
-      })
-      assertSaved(await panel.saveConfig(changes))
-      await reloadContext()
-    })
-  }
-
   return {
     editable,
     rows,
@@ -370,13 +448,14 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
     inDragon,
     groupName,
     toggle,
+    setEnabled,
     add,
     duplicate,
     remove,
+    removeMany,
     clear,
     reorder,
     rename,
-    setUseCustomGroups,
     persist,
     customFields,
   }

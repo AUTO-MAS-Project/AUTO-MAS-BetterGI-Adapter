@@ -16,6 +16,8 @@
 #   Contact: DLmaster_361@163.com
 """BetterGI 编辑业务入口：来源选择、Plan 同步与原生副本读写。"""
 
+import os
+import sys
 import uuid
 from pathlib import Path
 from typing import Any, cast
@@ -292,6 +294,62 @@ def resolve_script_dirs(script_id: str) -> dict[str, str]:
 
     dirs = one_dragon.resolve_script_dirs(root)
     return dirs
+
+
+# 「打开目录 / 启动 BetterGI」允许的目标：必须是 resolve_script_dirs 的固定键。
+# 调用方只能选键、选不了路径——目标一律由该托管的 RootPath 现算，
+# 因此这个入口不构成「打开任意路径 / 执行任意程序」的能力。
+OPEN_TARGET_KEYS: tuple[str, ...] = (
+    "repo",
+    "jsScript",
+    "autoPathing",
+    "oneDragon",
+    "scriptGroup",
+    "keyMouseScript",
+    "autoFight",
+    "exe",
+)
+
+
+def _open_with_system(target: Path) -> None:
+    """用系统默认方式打开目录（资源管理器）或启动可执行文件。
+
+    插件跑在宿主进程内，沿用宿主的登录会话与权限：宿主以交互式桌面会话运行时
+    资源管理器/程序正常显现；以服务或会话 0 运行时调用不报错但用户看不到窗口。
+    """
+
+    if sys.platform != "win32":
+        raise RuntimeError("打开本地目录仅支持 Windows")
+    os.startfile(str(target))  # noqa: S606 - 目标是固定键解析出的目录/本体 exe
+
+
+def open_script_path(script_id: str, key: str) -> str:
+    """打开 BetterGI 的某个常用目录，或启动 BetterGI 主程序。
+
+    Args:
+        script_id: BetterGI 托管 ID。
+        key: :data:`OPEN_TARGET_KEYS` 中的固定键；``exe`` 表示启动 BetterGI 本体
+            （其 GUI 内含调度器/一条龙入口）。
+
+    Returns:
+        实际打开的绝对路径。
+
+    Raises:
+        ValueError: 键不支持、目录不存在或主程序缺失。
+        RuntimeError: 非 Windows 平台。
+    """
+
+    if key not in OPEN_TARGET_KEYS:
+        raise ValueError(f"不支持的目标: {key}")
+    dirs = resolve_script_dirs(script_id)
+    target = Path(dirs[key])
+    if key == "exe":
+        if not target.is_file():
+            raise ValueError(f"BetterGI 主程序不存在: {target}")
+    elif not target.is_dir():
+        raise ValueError(f"目录不存在: {target}")
+    _open_with_system(target)
+    return str(target)
 
 
 def read_auto_pathing_tree(script_id: str) -> tuple[str, list[dict]]:
