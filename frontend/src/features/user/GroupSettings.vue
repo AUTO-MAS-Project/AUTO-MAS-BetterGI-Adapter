@@ -5,7 +5,7 @@
  */
 import GroupSettingsPane from './GroupSettingsPane.vue'
 import type { UserActions } from './userActions'
-import type { Domain, Option } from '../../shared/api'
+import type { Boss, Domain, Option } from '../../shared/api'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import type { GroupSettingsApi } from './useGroupSettings'
 
@@ -15,6 +15,7 @@ defineProps<{
   instance: string
   strategies: Option[]
   domains: Domain[]
+  bosses: Boss[]
   disabled: boolean
   t: (key: string) => string
   settings?: GroupSettingsApi
@@ -32,6 +33,7 @@ const emit = defineEmits<{ zoom: [] }>()
     :instance="instance"
     :strategies="strategies"
     :domains="domains"
+    :bosses="bosses"
     :disabled="disabled"
     :t="t"
     :settings="settings"

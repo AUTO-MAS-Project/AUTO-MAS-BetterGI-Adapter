@@ -11,11 +11,10 @@ import {
 } from '@ant-design/icons-vue'
 import { NoData, SectionCard, SwitchTile } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
-import type { Domain, Option } from '../../shared/api'
+import type { Boss, Domain, Option } from '../../shared/api'
 import { type Value } from '../../shared/operations'
 import { saveTaskFields } from '../../shared/taskFields'
 import {
-  AUTO_BOSS_CATALOG,
   LEY_LINE_COUNTRY_OPTIONS,
   LEY_LINE_TYPE_OPTIONS,
 } from '../../shared/groupSettingsSchema'
@@ -44,6 +43,8 @@ const props = defineProps<{
   editor: UserActions
   strategies: Option[]
   domains: Domain[]
+  /** 自动首领讨伐的候选首领（后端扫描 BGI 路径资产得出，新增首领无需改前端） */
+  bosses: Boss[]
   disabled: boolean
   t: (key: string) => string
   /** 打开 BetterGI 目录（「打开策略目录」用；缺省时不渲染该按钮） */
@@ -80,7 +81,7 @@ const withDefault = (choices: Option[]): Option[] => [
   { value: '', label: t('defaultValue') },
   ...choices,
 ]
-const bossRegions = options(AUTO_BOSS_CATALOG.map(item => item.region))
+const bossRegions = computed(() => options(props.bosses.map(item => item.region)))
 const domainRegions = computed(() => options(props.domains.map(item => item.region)))
 
 const draftStrategyOptions = computed<Option[]>(() => {
@@ -193,7 +194,7 @@ function toggle(at: number, enabled: boolean) {
 }
 
 function regionOptions(scene: Scene, current?: string): Option[] {
-  const base = scene === 'domain' ? domainRegions.value : bossRegions
+  const base = scene === 'domain' ? domainRegions.value : bossRegions.value
   const list: Option[] = [{ value: '', label: t('choose') }]
   for (const item of base) list.push({ value: item.value, label: item.value })
   if (current && !base.some(item => item.value === current)) list.push({ value: current, label: current })
@@ -221,10 +222,12 @@ const rewardsOf = (domain?: string): Option[] =>
   options(props.domains.find(item => item.name === domain)?.rewards ?? [])
 
 const bossesInRegion = (region?: string): Option[] =>
-  AUTO_BOSS_CATALOG.filter(item => !region || item.region === region).map(item => ({
-    value: item.name,
-    label: item.label,
-  }))
+  props.bosses
+    .filter(item => !region || item.region === region)
+    .map(item => ({
+      value: item.name,
+      label: [item.name, item.region].filter(Boolean).join('-'),
+    }))
 </script>
 
 <template>

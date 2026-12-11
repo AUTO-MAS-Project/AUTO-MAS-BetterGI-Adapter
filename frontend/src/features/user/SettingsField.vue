@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { AUTO_BOSS_CATALOG } from '../../shared/groupSettingsSchema'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import type { Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
@@ -27,11 +26,11 @@ const usesPicker = computed(
   () => props.field.type === 'strategy' || props.field.type === 'boss'
 )
 
-/** 首领存的是名字、显示的是 `名-地区`（与上游 AUTO_BOSS_CATALOG 同口径）。 */
+/** 首领存的是名字、显示的是候选里的 `名-地区`（候选由后端扫描 BGI 路径资产得出）。 */
 const display = computed(() => {
   const raw = props.value == null ? '' : String(props.value)
   if (props.field.type !== 'boss' || !raw) return raw
-  return AUTO_BOSS_CATALOG.find(item => item.name === raw)?.label ?? raw
+  return props.options?.find(item => item.value === raw)?.label ?? raw
 })
 </script>
 
