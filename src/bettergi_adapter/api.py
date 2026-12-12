@@ -95,6 +95,22 @@ class BetterGISharedFieldsIn(BaseModel):
     )
 
 
+class BetterGICopyTaskConfigIn(BaseModel):
+    """任务配置复制请求（shared ⇄ independent，方向由账号当前来源决定）"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="所属账号ID")
+
+
+class BetterGICopyTaskConfigOut(OutBase):
+    """任务配置复制结果"""
+
+    source: str = Field("", description="源来源（shared / independent）")
+    target: str = Field("", description="目标来源（shared / independent）")
+    fields: int = Field(0, description="复制的任务字段数")
+    files: int = Field(0, description="复制的副本文件数")
+
+
 class BetterGIBossClaimCountOut(OutBase):
     """首领讨伐「成功领奖次数限制」：当前累计/上限"""
 
@@ -980,6 +996,50 @@ async def save_bettergi_shared_fields_api(
             status="error",
             message=f"{type(e).__name__}: {str(e)}",
             data={},
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/copy-task-config",
+    tags=["BetterGI"],
+    summary="把任务配置复制到另一来源（共享 ⇄ 独立）",
+    response_model=BetterGICopyTaskConfigOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def copy_bettergi_task_config_api(
+    req: BetterGICopyTaskConfigIn = Body(...),
+) -> BetterGICopyTaskConfigOut:
+    """按账号当前来源决定方向：shared → 独立配置、independent → 共享配置。
+
+    复制会**覆盖**目标侧的共享字段与同名副本文件（目标侧独有文件保留）；
+    复制前自动在账号池归档一份当前配置，误操作可经「配置恢复」找回。
+    原生来源没有可复制的 MAS 配置，返回 400。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = await bettergi_api.copy_task_config(req.scriptId, req.userId)
+        return BetterGICopyTaskConfigOut(
+            code=200,
+            status="success",
+            message=(
+                f"已复制任务配置（{data.get('fields', 0)} 项字段、"
+                f"{data.get('files', 0)} 个副本文件）"
+            ),
+            **data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"copy_bettergi_task_config_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGICopyTaskConfigOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
         )
 
 

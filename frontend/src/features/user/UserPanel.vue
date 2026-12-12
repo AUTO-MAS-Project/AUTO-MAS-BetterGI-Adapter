@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
-import { HistoryOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue'
+import {
+  HistoryOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+  SwapOutlined,
+} from '@ant-design/icons-vue'
 import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
 import { FieldLabelWithHint, NoData, SectionCard } from '@auto-mas/ui'
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
@@ -329,6 +334,45 @@ function commitPushLogMode(value: unknown) {
   void saveFields('Notify', { PushLogMode: String(value ?? '汇总') })
 }
 
+/** 「添加配置」按钮文案：共享 → 添加到独立；独立 → 添加到共享。 */
+const copyTargetLabel = computed(() =>
+  shared.value ? t('bettergiCopyToIndependent') : t('bettergiCopyToShared')
+)
+
+/**
+ * 把当前来源的任务配置复制到另一份（shared ⇄ independent）。
+ *
+ * 方向由账号当前来源决定；复制会覆盖目标侧字段与同名副本文件，因此先弹确认，
+ * 并在后端复制前自动归档一份当前配置（可经「配置恢复」找回）。
+ */
+async function copyTaskConfig() {
+  const toShared = !shared.value
+  const result = await panel.confirm({
+    title: t('bettergiCopyTaskTitle'),
+    message: toShared
+      ? t('bettergiCopyToSharedConfirm')
+      : t('bettergiCopyToIndependentConfirm'),
+    confirmText: copyTargetLabel.value,
+    cancelText: t('cancel'),
+    danger: !toShared,
+  })
+  if (!result.confirmed) return
+  await runOperation(async () => {
+    const data = await editor.post<{ fields?: number; files?: number }>(
+      'one-dragon/copy-task-config',
+      {}
+    )
+    await reloadContext()
+    panel.notify(
+      'success',
+      t('bettergiCopyTaskDone', {
+        fields: data?.fields ?? 0,
+        files: data?.files ?? 0,
+      })
+    )
+  })
+}
+
 function openAdd() {
   if (!masEnabled.value) return
   addOpen.value = true
@@ -451,6 +495,15 @@ function removeRows(rows: Entry[]) {
               :disabled="disabled"
               @change="commitPushLogMode"
             />
+          </a-form-item>
+        </a-col>
+        <a-col v-if="masEnabled" :xs="24" :md="12">
+          <a-form-item>
+            <template #label><span class="bgi-form-label">&nbsp;</span></template>
+            <a-button size="large" block :disabled="disabled" @click="copyTaskConfig">
+              <template #icon><SwapOutlined /></template>
+              {{ copyTargetLabel }}
+            </a-button>
           </a-form-item>
         </a-col>
       </a-row>

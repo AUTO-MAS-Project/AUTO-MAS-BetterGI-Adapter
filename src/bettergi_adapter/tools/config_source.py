@@ -146,8 +146,13 @@ def task_fields(script: Any, user: Any) -> Any:
     return user.OneDragon
 
 
-def copy_tree_missing(src: Path, dst: Path) -> int:
-    """把 ``src`` 下缺失的文件复制到 ``dst``（**只补缺，不覆盖**），返回复制数。"""
+def copy_tree(src: Path, dst: Path, *, overwrite: bool = False) -> int:
+    """把 ``src`` 下的文件复制到 ``dst``，返回复制数。
+
+    ``overwrite=False``（默认）只补缺，供来源切换播种使用——不覆盖目标侧已有内容；
+    ``overwrite=True`` 覆盖同名文件（目标侧独有的文件仍保留、不删除），供用户显式
+    「添加到共享/独立配置」的复制操作使用。
+    """
 
     src, dst = Path(src), Path(dst)
     if not src.is_dir():
@@ -157,12 +162,18 @@ def copy_tree_missing(src: Path, dst: Path) -> int:
         if not path.is_file():
             continue
         target = dst / path.relative_to(src)
-        if target.exists():
+        if target.exists() and not overwrite:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)
         copied += 1
     return copied
+
+
+def copy_tree_missing(src: Path, dst: Path) -> int:
+    """``copy_tree(overwrite=False)`` 的旧名（播种专用）。"""
+
+    return copy_tree(src, dst)
 
 
 def _has_files(directory: Path) -> bool:
@@ -252,13 +263,85 @@ async def seed_account_from_shared(script: Any, user: Any) -> int:
         return 0
 
 
-def _copy_shared_dirs(src_root: Path, dst_root: Path) -> int:
-    """按副本子目录「只补缺」复制（共享与独立同构）。"""
+def _copy_shared_dirs(
+    src_root: Path, dst_root: Path, *, overwrite: bool = False
+) -> int:
+    """按副本子目录复制（共享与独立同构；默认只补缺，``overwrite=True`` 覆盖同名）。"""
 
     copied = 0
     for sub in SHARED_SUB_DIRS:
-        copied += copy_tree_missing(Path(src_root) / sub, Path(dst_root) / sub)
+        copied += copy_tree(
+            Path(src_root) / sub, Path(dst_root) / sub, overwrite=overwrite
+        )
     return copied
+
+
+async def copy_task_config(script: Any, user: Any) -> dict[str, Any]:
+    """把当前来源的任务配置复制到另一来源（shared ⇄ independent）。
+
+    与「首次播种」不同：这是用户显式发起的复制，**覆盖**目标侧的共享字段与同名副本
+    文件（目标侧独有的文件保留、不删除）。``BossClaimCounts`` 等账号私有字段不参与。
+
+    native 来源没有可复制的 MAS 配置，直接报错（由端点转成 400）。
+
+    Returns:
+        ``{"source": ..., "target": ..., "fields": n, "files": n}``。
+    """
+
+    base = config_base(user)
+    if base == BASE_NATIVE:
+        raise ValueError("原生来源没有可复制的 MAS 配置，请先切换到共享或独立配置")
+    if base == BASE_SHARED:
+        fields = {
+            key: getattr(script.Shared, key)
+            for key in SHARED_TASK_FIELDS
+            if hasattr(script.Shared, key)
+        }
+        await user.update(
+            type(user).model_validate({"OneDragon": fields}), check_visibility=False
+        )
+        copied = await asyncio.to_thread(
+            _copy_shared_dirs,
+            shared_data_dir(script),
+            account_data_dir(script, user),
+            overwrite=True,
+        )
+        logger.info(
+            f"已把共享配置复制到账号 {user.Info.Name} 的独立配置"
+            f"（{len(fields)} 项字段、{copied} 个副本文件）"
+        )
+        return {
+            "source": BASE_SHARED,
+            "target": BASE_INDEPENDENT,
+            "fields": len(fields),
+            "files": copied,
+        }
+
+    fields = {
+        key: getattr(user.OneDragon, key)
+        for key in SHARED_TASK_FIELDS
+        if hasattr(user.OneDragon, key)
+    }
+    fields["SeededAt"] = datetime.now().isoformat(timespec="seconds")
+    await script.update(
+        type(script).model_validate({"Shared": fields}), check_visibility=False
+    )
+    copied = await asyncio.to_thread(
+        _copy_shared_dirs,
+        account_data_dir(script, user),
+        shared_data_dir(script),
+        overwrite=True,
+    )
+    logger.info(
+        f"已把账号 {user.Info.Name} 的任务配置复制到托管共享配置"
+        f"（{len(fields) - 1} 项字段、{copied} 个副本文件）"
+    )
+    return {
+        "source": BASE_INDEPENDENT,
+        "target": BASE_SHARED,
+        "fields": len(fields) - 1,
+        "files": copied,
+    }
 
 
 def shared_field_payload(shared: Any) -> dict[str, Any]:

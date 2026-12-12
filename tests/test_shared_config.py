@@ -271,3 +271,60 @@ async def test_ensure_shared_seed_backfills_unseeded_shared(monkeypatch, tmp_pat
     )
     await config_source.ensure_shared_seed(script, user)
     assert script.Shared.Plan == '{"steps":[7]}'
+
+
+async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
+    """「添加到共享/独立配置」：字段与同名副本都复制，覆盖目标侧内容。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+
+    # 独立 → 共享
+    await user.update(
+        BetterGIUserConfig.model_validate(
+            {"OneDragon": {"Plan": '{"steps":[9]}', "Groups": ["自动秘境"]}}
+        ),
+        check_visibility=False,
+    )
+    account_dir = backup_archive.mas_owner_dir(sid, uid)
+    (account_dir / "ScriptGroup").mkdir(parents=True)
+    (account_dir / "ScriptGroup" / "g.json").write_text(
+        '{"name": "g"}', encoding="utf-8"
+    )
+
+    stats = await api_service.copy_task_config(sid, uid)
+    assert stats == {
+        "source": "independent",
+        "target": "shared",
+        "fields": 11,
+        "files": 1,
+    }
+    assert script.Shared.Plan == '{"steps":[9]}'
+    assert script.Shared.Groups == ["自动秘境"]
+    assert script.Shared.SeededAt
+    default_dir = backup_archive.mas_owner_dir(sid, "Default")
+    assert (default_dir / "ScriptGroup" / "g.json").is_file()
+
+    # 共享 → 独立（先切来源，再改共享侧内容）
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    script.Shared.Plan = '{"steps":[2]}'
+    await script.commit()
+    (default_dir / "ScriptGroup" / "g.json").write_text(
+        '{"name": "g2"}', encoding="utf-8"
+    )
+
+    stats = await api_service.copy_task_config(sid, uid)
+    assert stats["source"] == "shared" and stats["target"] == "independent"
+    assert user.OneDragon.Plan == '{"steps":[2]}'
+    assert json.loads(
+        (account_dir / "ScriptGroup" / "g.json").read_text(encoding="utf-8")
+    ) == {"name": "g2"}
+    # 账号私有计数不参与复制
+    assert user.OneDragon.BossClaimCounts == "{}"
+
+
+async def test_copy_task_config_rejects_native(monkeypatch, tmp_path):
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "native"}}))
+    with pytest.raises(ValueError):
+        await api_service.copy_task_config(str(script.uid), str(user.uid))

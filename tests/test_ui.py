@@ -278,6 +278,18 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         )
         assert got.json()["data"]["Plan"] == '{"steps": []}'
 
+        # 共享 → 独立：账号侧任务字段被共享配置覆盖
+        result = await client.post(
+            f"{prefix}/bettergi/one-dragon/copy-task-config",
+            headers=headers,
+            json=ids,
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        assert result.json()["source"] == "shared"
+        assert result.json()["target"] == "independent"
+        assert result.json()["fields"] == 11
+        assert user.OneDragon.Plan == '{"steps": []}'
+
 
 def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):
     from setuptools.build_meta import build_wheel
