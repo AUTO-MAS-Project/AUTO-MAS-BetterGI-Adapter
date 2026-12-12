@@ -84,6 +84,17 @@ class BetterGIOneDragonSettingsIn(BaseModel):
     )
 
 
+class BetterGISharedFieldsIn(BaseModel):
+    """托管级共享配置字段写入请求（shared 来源账号页用）"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="发起保存的账号ID（必须处于 shared 来源）")
+    settings: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="要覆盖写入的共享字段（只接受 Groups/CustomGroups/Teams/Queue/Plan 等白名单键）",
+    )
+
+
 class BetterGIBossClaimCountOut(OutBase):
     """首领讨伐「成功领奖次数限制」：当前累计/上限"""
 
@@ -889,6 +900,90 @@ async def save_bettergi_one_dragon_settings_api(
 
 
 @router.get(
+    "/bettergi/one-dragon/shared-fields",
+    tags=["BetterGI"],
+    summary="读取托管级共享配置字段（shared 来源账号页投影用）",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def get_bettergi_shared_fields_api(
+    scriptId: str, userId: str
+) -> BetterGIOneDragonSettingsOut:
+    """返回托管 ``Shared`` 段的任务字段（含播种标记）。
+
+    仅 ``Info.Base = shared`` 的账号可读；账号页据此把任务区渲染成共享配置，
+    避免读到该账号自己的（切来源前遗留的）独立字段。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.read_shared_fields(scriptId, userId)
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message=f"共享配置共 {len(data)} 项字段",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_shared_fields_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data={},
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/shared-fields",
+    tags=["BetterGI"],
+    summary="保存托管级共享配置字段",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def save_bettergi_shared_fields_api(
+    req: BetterGISharedFieldsIn = Body(...),
+) -> BetterGIOneDragonSettingsOut:
+    """把账号页（shared 来源）的任务字段写入托管共享配置。
+
+    只接受共享白名单字段；写入后所有使用共享配置的账号立即生效。
+    非 shared 来源账号调用返回错误（避免把独立配置误写进共享段）。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = await bettergi_api.save_shared_fields(
+            req.scriptId, req.userId, req.settings
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message=f"已保存 {len(req.settings)} 项共享配置字段",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"save_bettergi_shared_fields_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data={},
+        )
+
+
+@router.get(
     "/bettergi/one-dragon/boss-claim-count",
     tags=["BetterGI"],
     summary="获取首领讨伐的累计成功领奖次数与上限",
@@ -1371,13 +1466,28 @@ def _editor_account(script_id: UUID, user_id: UUID):
 
 @panel_router.get("/user/{script_id}/{user_id}")
 async def get_editor_context(script_id: UUID, user_id: UUID):
+    from .tools import config_source
+
     script, user = _editor_account(script_id, user_id)
+    # 存量/手工改过的配置（加载时不触发来源钩子）以 shared 打开时先补一次播种
+    await config_source.ensure_shared_seed(script, user)
     path = client_executable_path(user)
+    shared = (
+        config_source.shared_field_payload(script.Shared)
+        if config_source.is_shared(user)
+        else None
+    )
     return {
         "base": user.Info.Base,
+        "owner": config_source.config_owner(script, user),
+        "shared": shared,
+        # 使用共享配置的账号数（含当前账号）：横幅据此提示改动影响范围
+        "sharedAccounts": sum(
+            1 for item in script.users.values() if config_source.is_shared(item)
+        ),
         "rootConfigured": script.Info.RootPath is not None,
         "gamePath": str(path) if path is not None else "",
-        "plan": user.OneDragon.Plan,
+        "plan": config_source.task_fields(script, user).Plan,
     }
 
 

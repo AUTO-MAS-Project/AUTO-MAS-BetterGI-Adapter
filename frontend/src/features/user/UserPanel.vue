@@ -14,6 +14,7 @@ import {
 } from '../../shared/operations'
 import type { UserActions } from './userActions'
 import type { Entry } from '../../shared/queue'
+import { saveTaskFields } from '../../shared/taskFields'
 import { useCatalogs } from './useCatalogs'
 import { MAS_CONFIG_NAME, useDragonQueue } from './useDragonQueue'
 import DragonQueue from './DragonQueue.vue'
@@ -53,12 +54,19 @@ function saveFields(group: string, fields: Record<string, Value>) {
   })
 }
 
+/** 任务字段落库：共享来源写托管 `Shared`，其余写本账号（见 shared/taskFields）。 */
+function saveTask(fields: Record<string, Value>) {
+  return runOperation(() => saveTaskFields(editor, fields))
+}
+
 const ready = ref(false)
 const strategies = ref<Option[]>([])
 const domains = ref<Domain[]>([])
 const oneDragonConfigs = ref<Option[]>([])
 const assetError = ref('')
-const dailyRewardPartyDraft = ref(String(config.value.OneDragon?.DailyRewardPartyName ?? ''))
+const dailyRewardPartyDraft = ref(
+  String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')
+)
 const addOpen = ref(false)
 const renameOpen = ref(false)
 const renameTarget = ref<Entry | null>(null)
@@ -70,8 +78,22 @@ const queue = useDragonQueue(editor, catalogs)
 
 /** 原生来源：MAS 任务面板整体隐藏（由 BGI 原生配置接管）。 */
 const masEnabled = computed(() => config.value.Info?.Base !== 'native')
+/** 当前是否共享配置（任务区横幅与标签用）。 */
+const shared = computed(() => account.isShared.value)
+/** 共享横幅：说明影响范围 + 使用共享配置的账号数。 */
+const sharedBannerDesc = computed(
+  () =>
+    `${t('bettergiSharedConfigBannerDesc')}${t('bettergiSharedConfigBannerCount', {
+      count: account.sharedAccountCount.value,
+    })}`
+)
+/** 一条龙配置名展示：共享/独立用不同槽位名（后端文件名不变，仅展示）。 */
+const masConfigLabel = computed(() =>
+  shared.value ? t('bettergiSharedConfigSlot') : MAS_CONFIG_NAME
+)
 const selected = computed(() => queue.selected.value)
-const oneDragon = computed(() => config.value.OneDragon ?? {})
+/** 任务字段有效视图：共享来源读托管 `Shared`，其余读本账号。 */
+const oneDragon = computed(() => editor.values.value.OneDragon ?? {})
 
 const nameLocked = computed(() => selected.value?.kind === 'builtin')
 const projectGroupName = computed(() => (selected.value ? queue.groupName(selected.value) : ''))
@@ -185,15 +207,16 @@ const accountFields = computed(() => [
   },
 ])
 
-/** 配置来源三态：BetterGI 的共享配置按账号独立落地，故 shared 置灰。 */
+/**
+ * 配置来源三态：shared = 托管级共享配置（任务字段与副本在托管内共用一份），
+ * independent = 账号独立，native = 直接用 BetterGI 原生配置。
+ */
 const configModeOptions = computed(() => [
   {
     value: 'shared',
     title: t('configModeShared'),
     description: t('configModeSharedDesc'),
     icon: 'file' as const,
-    disabled: true,
-    disabledReason: t('scriptModeDisabled'),
   },
   {
     value: 'independent',
@@ -217,7 +240,7 @@ const pushLogModeOptions = computed(() => [
 const pushLogMode = computed(() => String(config.value.Notify?.PushLogMode ?? '汇总'))
 
 watch(
-  () => config.value.OneDragon?.DailyRewardPartyName,
+  () => editor.values.value.OneDragon?.DailyRewardPartyName,
   next => {
     dailyRewardPartyDraft.value = String(next ?? '')
   }
@@ -292,13 +315,13 @@ watch(
 const retryOptions = () => void runOperation(loadOptions)
 
 function commitDailyRewardParty() {
-  const current = String(config.value.OneDragon?.DailyRewardPartyName ?? '')
+  const current = String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')
   if (dailyRewardPartyDraft.value === current) return
-  void saveFields('OneDragon', { DailyRewardPartyName: dailyRewardPartyDraft.value })
+  void saveTask({ DailyRewardPartyName: dailyRewardPartyDraft.value })
 }
 
 function updateOneDragon(fields: Record<string, Value>) {
-  void saveFields('OneDragon', fields)
+  void saveTask(fields)
 }
 
 /** 采集节点详情：`Notify.PushLogMode` 只接受三态字面量。 */
@@ -398,7 +421,16 @@ function removeRows(rows: Entry[]) {
         :quick-config-readonly="true"
         :options="configModeOptions"
         :base-binding="{ group: 'Info', field: 'Base' }"
-        :quick-config-binding="{ group: 'Info', field: 'IfQuickConfig' }"
+        :quick-config-binding="shared ? undefined : { group: 'Info', field: 'IfQuickConfig' }"
+      />
+
+      <!-- 共享配置：任务字段与副本落在托管 Default，改动会同步到所有 shared 账号 -->
+      <a-alert
+        v-if="shared"
+        type="warning"
+        show-icon
+        :message="t('bettergiSharedConfigBanner')"
+        :description="sharedBannerDesc"
       />
 
       <a-row :gutter="24">
@@ -439,8 +471,10 @@ function removeRows(rows: Entry[]) {
             v-if="masEnabled"
             type="info"
             show-icon
-            :message="t('bettergiMasConfigHowTo')"
-            :description="t('bettergiMasConfigHowTo2')"
+            :message="shared ? t('bettergiSharedConfigHowTo') : t('bettergiMasConfigHowTo')"
+            :description="
+              shared ? t('bettergiSharedConfigHowTo2') : t('bettergiMasConfigHowTo2')
+            "
           />
 
           <a-row :gutter="24">
@@ -459,11 +493,11 @@ function removeRows(rows: Entry[]) {
                   show-search
                   option-filter-prop="label"
                   :value="
-                    masEnabled ? MAS_CONFIG_NAME : String(config.Task?.OneDragonConfigName ?? '')
+                    masEnabled ? masConfigLabel : String(config.Task?.OneDragonConfigName ?? '')
                   "
                   :options="
                     masEnabled
-                      ? [{ label: MAS_CONFIG_NAME, value: MAS_CONFIG_NAME }]
+                      ? [{ label: masConfigLabel, value: masConfigLabel }]
                       : oneDragonConfigs
                   "
                   :disabled="disabled || masEnabled"

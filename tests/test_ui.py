@@ -168,6 +168,9 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         context = await client.get(editor, headers=headers)
         assert context.json() == {
             "base": "independent",
+            "owner": user_id,
+            "shared": None,
+            "sharedAccounts": 0,
             "rootConfigured": True,
             "gamePath": "",
             "plan": "",
@@ -249,6 +252,31 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         assert result.status_code == result.json()["code"] == 200, result.text
         assert user.Info.IfQuickConfig is False
         assert (await client.get(editor, headers=headers)).json()["base"] == "native"
+
+        # 共享来源：owner 切到 Default，任务字段读写走托管 Shared 段
+        result = await client.post(
+            "/api/scripts/user/update",
+            json={**ids, "data": {"Info": {"Base": "shared"}}},
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        assert user.Info.IfQuickConfig is True
+        context = (await client.get(editor, headers=headers)).json()
+        assert context["base"] == "shared"
+        assert context["owner"] == "Default"
+        assert context["shared"] is not None
+        assert context["sharedAccounts"] == 1
+
+        result = await client.post(
+            f"{prefix}/bettergi/one-dragon/shared-fields",
+            headers=headers,
+            json={**ids, "settings": {"Plan": '{"steps": []}'}},
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        assert script.Shared.Plan == '{"steps": []}'
+        got = await client.get(
+            f"{prefix}/bettergi/one-dragon/shared-fields", params=ids, headers=headers
+        )
+        assert got.json()["data"]["Plan"] == '{"steps": []}'
 
 
 def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):

@@ -29,11 +29,13 @@ from .backup_archive import (
     list_mas_backups,
     list_native_backups,
     mas_backup_root,
+    mas_owner_dir,
     mas_user_dir,
     read_overlay_sidecar,
     read_overlay_values,
     restore_mas_backup,
     restore_native_backup,
+    split_overlay,
 )
 
 __all__ = [
@@ -49,9 +51,11 @@ __all__ = [
     "list_mas_backups",
     "list_native_backups",
     "mas_backup_root",
+    "mas_owner_dir",
     "mas_user_dir",
     "read_overlay_sidecar",
     "read_overlay_values",
     "restore_mas_backup",
     "restore_native_backup",
+    "split_overlay",
 ]

@@ -12,7 +12,8 @@ import {
 import { NoData, SectionCard, SwitchTile } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
 import type { Domain, Option } from '../../shared/api'
-import { assertSaved, configChanges, type Value } from '../../shared/operations'
+import { type Value } from '../../shared/operations'
+import { saveTaskFields } from '../../shared/taskFields'
 import {
   AUTO_BOSS_CATALOG,
   LEY_LINE_COUNTRY_OPTIONS,
@@ -46,8 +47,8 @@ const props = defineProps<{
   openTarget?: (key: OpenTarget) => void
 }>()
 
-const { panel, runOperation } = props.editor
-const config = panel.values
+const { runOperation } = props.editor
+const config = props.editor.values
 /** 模板内直接调用（词表前缀由页面翻译函数补全） */
 const t = props.t
 const editor = props.editor
@@ -100,7 +101,7 @@ const form = computed<Team>(() => draft.value ?? empty())
 
 function update(fields: Record<string, Value>) {
   void runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('OneDragon', fields)))
+    await saveTaskFields(editor, fields)
   })
 }
 
@@ -178,7 +179,7 @@ function submit() {
       ? [...rows.value, team]
       : rows.value.map((row, at) => (at === editing ? team : row))
   void runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges('OneDragon', { Teams: JSON.stringify(next) })))
+    await saveTaskFields(editor, { Teams: JSON.stringify(next) })
     // 只有落库成功才关弹窗：失败时保留草稿让用户接着改
     closeModal()
   })

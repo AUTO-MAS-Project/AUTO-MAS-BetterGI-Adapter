@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import type { UserActions } from './userActions'
-import { assertSaved, configChanges, type Value } from '../../shared/operations'
+import { type Value } from '../../shared/operations'
+import { saveTaskFields } from '../../shared/taskFields'
 import {
   ALLOW_DUPLICATE_GROUPS,
   COMBAT_GROUPS,
@@ -43,7 +44,8 @@ const CUSTOM_MEMBERS: Kind[] = ['custom', 'scriptgroup', 'js']
  */
 export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
   const { panel, t, disabled, runOperation, request, reloadContext } = editor
-  const config = panel.values
+  // 任务字段有效视图：shared 来源读托管 Shared，其余读本账号（见 shared/api.ts）
+  const config = editor.values
 
   const editable = computed(() => config.value.Info?.Base !== 'native')
   const steps = computed(() => planSteps(config.value.OneDragon?.Plan))
@@ -211,12 +213,11 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
       return entry
     })
     const combat = next.some(row => row.kind === 'builtin' && COMBAT_GROUPS.has(row.name))
-    const changes = configChanges('OneDragon', {
+    await saveTaskFields(editor, {
       Queue: JSON.stringify(payload),
       ...fields,
       ...(combat && config.value.OneDragon?.UseExecutionLayer !== true && { UseExecutionLayer: true }),
     })
-    assertSaved(await panel.saveConfig(changes))
     await reloadContext()
   }
 

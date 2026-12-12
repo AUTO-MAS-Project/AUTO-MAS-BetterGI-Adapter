@@ -1,0 +1,273 @@
+"""共享配置（Info.Base = shared）：owner 解析、播种、物化与备份/恢复。"""
+
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from app.config import ConfigCollection, config_manager
+from app.core import Config, Plugin
+from app.models.config import PluginRecord, PluginRegistryCollection
+from app.plugin.calls import CallGate
+from app.plugin.types import PluginState
+
+from bettergi_adapter import api_service
+from bettergi_adapter.config import BetterGIConfig, BetterGIUserConfig
+from bettergi_adapter.plugin import Plugin as Adapter
+from bettergi_adapter.tools import backup_archive, config_source, one_dragon
+
+
+def _user(base: str, uid: str | None = None):
+    return SimpleNamespace(uid=uid or str(uuid4()), Info=SimpleNamespace(Base=base))
+
+
+async def _host(monkeypatch):
+    """建立宿主配置集合与插件注册（`Config.add_script` 依赖已登记专项）。"""
+
+    registry = PluginRegistryCollection.build()
+    await registry.activate()
+    record_id = registry.add(
+        PluginRecord,
+        payload={
+            "info": {"plugin_name": "bettergi_adapter", "state": PluginState.ENABLED}
+        },
+    )
+    await registry.commit()
+    record = registry[record_id]
+    record._plugin_cls = Adapter
+    record._plugin = Adapter()
+    monkeypatch.setattr(Config, "plugin_registry", registry)
+    monkeypatch.setattr(Plugin, "script_types", {record.uid: Adapter.decl})
+    monkeypatch.setitem(Plugin._calls, record.uid, CallGate())
+
+    scripts = ConfigCollection.build([BetterGIConfig])
+    await scripts.activate()
+    monkeypatch.setattr(Config, "ScriptConfig", scripts)
+    monkeypatch.setitem(config_manager._collections, "ScriptConfig", scripts)
+    await Adapter().pre_enable()
+    return scripts
+
+
+async def _script_with_user(monkeypatch, tmp_path):
+    await _host(monkeypatch)
+    script_uid, script = await Config.add_script("BetterGI")
+    # 与 test_ui 同口径：安装根不能落在 temp（路径策略会拒绝 temp 树内的目录）
+    installation = tmp_path.with_name(f"{tmp_path.name}-bgi")
+    (installation / "User" / "OneDragon").mkdir(parents=True, exist_ok=True)
+    (installation / "BetterGI.exe").touch()
+    await script.update(
+        BetterGIConfig.model_validate({"Info": {"RootPath": installation}})
+    )
+    user_uid, user = await Config.add_user(str(script_uid))
+    return script, user
+
+
+def test_config_source_three_states():
+    assert config_source.config_base(_user("shared")) == "shared"
+    assert config_source.config_base(_user("independent")) == "independent"
+    assert config_source.config_base(_user("native")) == "native"
+    # 未知值不静默 downgrade 成 native（native 会跳过 MAS 配置）
+    assert config_source.config_base(_user("script")) == "independent"
+    assert config_source.config_base(SimpleNamespace()) == "independent"
+
+    script = SimpleNamespace(uid=uuid4())
+    assert config_source.config_owner(script, _user("shared")) == "Default"
+    uid = str(uuid4())
+    assert config_source.config_owner(script, _user("independent", uid)) == uid
+    assert config_source.config_owner(script, _user("native", uid)) == uid
+
+
+async def test_shared_account_points_at_default_owner(monkeypatch, tmp_path):
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    uid = str(user.uid)
+    assert user.info.config_path == str(tmp_path / "data" / str(script.uid) / uid)
+
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    assert user.info.config_path == str(tmp_path / "data" / str(script.uid) / "Default")
+    # 来源派生开关保持旧语义（shared/independent=开、native=关）
+    assert user.Info.IfQuickConfig is True
+    assert "共享配置" in user.getTags()
+
+
+async def test_switch_to_shared_seeds_fields_and_files_once(monkeypatch, tmp_path):
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+
+    await user.update(
+        BetterGIUserConfig.model_validate(
+            {"OneDragon": {"Plan": '{"steps": []}', "Groups": ["自动秘境"]}}
+        ),
+        check_visibility=False,
+    )
+    seed = one_dragon.per_owner_one_dragon_path(sid, uid, one_dragon.launch_slot_name())
+    one_dragon.write_file(
+        seed, {"TaskDefinitions": {"a": "自动秘境"}, "TaskOrder": ["a"]}
+    )
+
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+
+    shared = script.Shared
+    assert shared.Plan == '{"steps": []}'
+    assert shared.Groups == ["自动秘境"]
+    assert shared.SeededAt
+    copied = one_dragon.per_owner_one_dragon_path(
+        sid, "Default", one_dragon.launch_slot_name()
+    )
+    assert copied.is_file()
+
+    # 第二个账号切共享：已播种过 → 不覆盖（各自保留自己的独立字段，切回时还在）
+    _, other = await Config.add_user(sid)
+    await other.update(
+        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[1]}'}}),
+        check_visibility=False,
+    )
+    await other.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    assert script.Shared.Plan == '{"steps": []}'
+    assert other.OneDragon.Plan == '{"steps":[1]}'
+
+
+async def test_materialize_shared_uses_default_copy_but_account_prefix(
+    monkeypatch, tmp_path
+):
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    root = tmp_path / "bgi"
+
+    one_dragon.write_file(
+        one_dragon.per_owner_script_group_path(sid, "Default", "Group"),
+        {"config": {"name": "Group"}, "projects": [{"name": "Group"}]},
+    )
+    created, queue = one_dragon.write_user_one_dragon(
+        root,
+        sid,
+        uid,
+        ["自动秘境"],
+        queue=[{"kind": "scriptgroup", "name": "Group", "enabled": True}],
+        owner="Default",
+    )
+
+    assert [p.name for p in created] == [
+        f"MAS-{(uid or '').replace('-', '')[:8]}-自定义配置组1.json"
+    ]
+    # 运行时槽位与 BGI 侧一律不落 Default 目录概念：槽位仍是脚本级临时文件
+    slot = one_dragon.load_one_dragon(root, one_dragon.launch_slot_name())
+    assert slot["TaskDefinitions"]
+
+
+async def test_runtime_backup_annotates_base_and_restores_to_owner(
+    monkeypatch, tmp_path
+):
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    owner_dir = backup_archive.mas_owner_dir(sid, "Default")
+    (owner_dir / "GlobalStygian").mkdir(parents=True)
+    (owner_dir / "GlobalStygian" / "settings.json").write_text(
+        '{"bossNum": 2}', encoding="utf-8"
+    )
+
+    backup_archive.archive_mas_runtime_backup(
+        sid, uid, {"Plan": "{}"}, owner="Default", base="shared"
+    )
+    times = backup_archive.list_mas_backups(sid, uid)
+    assert times
+    backup_dir = backup_archive.get_mas_backup_dir(sid, uid, times[0])
+    base_file = backup_dir / "_mas_base"
+    assert base_file.read_text(encoding="utf-8") == "shared"
+
+    # 预览必须讲清「恢复会作用到共享配置」
+    preview = backup_archive.build_mas_preview(backup_dir, {"Plan": "{}"})
+    scope = next(item for item in preview["sections"] if item["name"] == "scope")
+    assert "共享" in scope["rows"][0]["value"]
+
+    (owner_dir / "GlobalStygian" / "settings.json").write_text(
+        '{"bossNum": 9}', encoding="utf-8"
+    )
+    overlay = backup_archive.restore_mas_backup(sid, uid, times[0], owner="Default")
+    assert overlay is not None
+    restored = json.loads(
+        (owner_dir / "GlobalStygian" / "settings.json").read_text(encoding="utf-8")
+    )
+    assert restored == {"bossNum": 2}
+
+
+async def test_restore_pool_is_tri_state():
+    from bettergi_adapter.tools.restore_service import RESTORE_POOLS
+
+    mas = RESTORE_POOLS[0]
+    assert mas.key == "mas"
+    assert mas.mas_base == "tri_state"
+    assert mas.current_base is not None and mas.set_base is not None
+
+
+async def test_shared_right_pane_settings_write_default_copy(monkeypatch, tmp_path):
+    """右栏设置：Plan 写托管 Shared，副本写 Default，账号目录保持干净。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+
+    await api_service.save_one_dragon_settings(
+        sid,
+        uid,
+        config_name=one_dragon.launch_slot_name(),
+        group_name="自动首领讨伐",
+        settings={
+            "AutoBossSpecifyRunCount": True,
+            "AutoBossTotalRunCountLimit": 5,
+        },
+    )
+
+    assert "totalRunCountLimit" in script.Shared.Plan
+    default_copy = one_dragon.per_owner_one_dragon_path(
+        sid, "Default", one_dragon.launch_slot_name()
+    )
+    account_copy = one_dragon.per_owner_one_dragon_path(
+        sid, uid, one_dragon.launch_slot_name()
+    )
+    assert default_copy.is_file()
+    assert not account_copy.exists()
+
+
+async def test_save_shared_fields_requires_shared_source(monkeypatch, tmp_path):
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+
+    with pytest.raises(ValueError):
+        await api_service.save_shared_fields(sid, uid, {"Plan": "{}"})
+
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    data = await api_service.save_shared_fields(
+        sid, uid, {"Plan": '{"steps":[1]}', "BossClaimCounts": "{}"}
+    )
+    assert script.Shared.Plan == '{"steps":[1]}'
+    # 白名单外字段（账号私有计数）不得写进共享配置
+    assert "BossClaimCounts" not in data
+    assert user.OneDragon.BossClaimCounts == "{}"
+
+
+async def test_ensure_shared_seed_backfills_unseeded_shared(monkeypatch, tmp_path):
+    """存量/手工改成 shared 的配置（加载时钩子不触发）：进入页面/运行前补播种。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    await user.update(
+        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[7]}'}}),
+        check_visibility=False,
+    )
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+
+    # 模拟「共享段为空且没有播种标记」的存量配置（如加载时钩子未跑）
+    script.Shared.SeededAt = ""
+    script.Shared.Plan = ""
+    await script.commit()
+
+    await config_source.ensure_shared_seed(script, user)
+    assert script.Shared.SeededAt
+    assert script.Shared.Plan == '{"steps":[7]}'
+
+    # 幂等：已播种不覆盖
+    await user.update(
+        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[8]}'}}),
+        check_visibility=False,
+    )
+    await config_source.ensure_shared_seed(script, user)
+    assert script.Shared.Plan == '{"steps":[7]}'

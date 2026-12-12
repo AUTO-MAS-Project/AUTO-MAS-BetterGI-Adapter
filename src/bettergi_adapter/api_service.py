@@ -64,6 +64,54 @@ def _bettergi_user_config(
     return user_config
 
 
+def _task_entry(
+    script_config: RuntimeBetterGIConfig, user_id: str
+) -> tuple[ConfigEntry, str]:
+    """返回任务字段所在的入口与组名：shared → ``(托管, "Shared")``，否则 ``(账号, "OneDragon")``。
+
+    共享配置下任务字段写在托管级 ``Shared`` 段（所有 shared 账号共用），
+    账号私有字段（``BossClaimCounts`` / ``Switch.*``）仍在该账号上。
+    """
+
+    from bettergi_adapter.tools import config_source
+
+    user = _bettergi_user_config(script_config, user_id)
+    if config_source.is_shared(user):
+        return script_config, "Shared"
+    return user, "OneDragon"
+
+
+def _task_group(script_config: RuntimeBetterGIConfig, user_id: str):
+    """任务字段配置组（``Shared`` 或 ``OneDragon``，两侧共享同名 11 字段）。"""
+
+    from bettergi_adapter.tools import config_source
+
+    return config_source.task_fields(
+        script_config, _bettergi_user_config(script_config, user_id)
+    )
+
+
+def _config_owner(script_config: RuntimeBetterGIConfig, user_id: str) -> str:
+    """配置存储 owner（shared=``Default``、independent=账号 UUID）。"""
+
+    from bettergi_adapter.tools import config_source
+
+    return config_source.config_owner(
+        script_config, _bettergi_user_config(script_config, user_id)
+    )
+
+
+async def _commit_task_fields(
+    script_config: RuntimeBetterGIConfig, user_id: str, **fields
+) -> None:
+    """把任务字段写回来源对应的入口（shared → 托管 ``Shared``，否则账号 ``OneDragon``）。"""
+
+    entry, group = _task_entry(script_config, user_id)
+    await entry.update(
+        type(entry).model_validate({group: fields}), check_visibility=False
+    )
+
+
 def _read_combat_from_plan(
     script_config: RuntimeBetterGIConfig,
     user_id: str,
@@ -80,8 +128,7 @@ def _read_combat_from_plan(
     )
     if not mapping:
         return data
-    user_config = _bettergi_user_config(script_config, user_id)
-    plan_json = user_config.OneDragon.Plan or ""
+    plan_json = _task_group(script_config, user_id).Plan or ""
     data.update(
         one_dragon_plan.extract_rightbar_from_plan(plan_json, target_group) or {}
     )
@@ -129,8 +176,7 @@ def _route_combat_to_plan(
     extra = one_dragon_plan.extract_weekly_struct(target_group, settings)
     if not plan_settings and not extra:
         return settings, None
-    user_config = _bettergi_user_config(script_config, user_id)
-    plan_json = user_config.OneDragon.Plan or ""
+    plan_json = _task_group(script_config, user_id).Plan or ""
     new_plan = one_dragon_plan.merge_rightbar_into_plan(
         plan_json, target_group, plan_settings, extra=extra or None
     )
@@ -154,11 +200,7 @@ async def _commit_combat_settings(
         source=source,
     )
     if new_plan is not None:
-        user_config = _bettergi_user_config(script_config, user_id)
-        await user_config.update(
-            type(user_config).model_validate({"OneDragon": {"Plan": new_plan}}),
-            check_visibility=False,
-        )
+        await _commit_task_fields(script_config, user_id, Plan=new_plan)
     return native_settings
 
 
@@ -200,7 +242,11 @@ def list_custom_groups(
             raise ValueError("独立配置下必须提供 userId")
         _bettergi_user_id(script_config, user_id)
         items = one_dragon.list_user_custom_groups(
-            root, script_id, user_id, one_dragon.launch_slot_name()
+            root,
+            script_id,
+            user_id,
+            one_dragon.launch_slot_name(),
+            owner=_config_owner(script_config, user_id),
         )
     else:
         items = one_dragon.list_custom_groups(
@@ -244,7 +290,9 @@ def list_script_groups(script_id: str, user_id: str = "") -> list[str]:
     names = one_dragon.list_script_groups(root)
     if user_id:
         _bettergi_user_id(script_config, user_id)
-        copy_names = one_dragon.list_user_script_group_names(script_id, user_id)
+        copy_names = one_dragon.list_user_script_group_names(
+            script_id, user_id, owner=_config_owner(script_config, user_id)
+        )
         merged: list[str] = []
         for name in (*copy_names, *names):
             if name and name not in merged:
@@ -263,7 +311,9 @@ def read_script_group(script_id: str, user_id: str, *, name: str) -> dict | None
     root = _bettergi_root(script_config)
     from bettergi_adapter.tools import one_dragon
 
-    data = one_dragon.read_user_script_group(root, script_id, user_id, name)
+    data = one_dragon.read_user_script_group(
+        root, script_id, user_id, name, owner=_config_owner(script_config, user_id)
+    )
     if not data or one_dragon.is_switch_group(data.get("name", "")):
         return None
     return {key: data[key] for key in _GROUP_EDITOR_FIELDS if key in data}
@@ -370,7 +420,11 @@ def read_one_dragon_settings(
     from bettergi_adapter.tools import one_dragon
 
     data = one_dragon.read_user_one_dragon_settings(
-        root, script_id, user_id, config_name
+        root,
+        script_id,
+        user_id,
+        config_name,
+        owner=_config_owner(script_config, user_id),
     )
     # 战斗4项：用 Plan 中的执行层参数回显右栏（Plan 优先于原生副本）。
     # 第三参必须传 group_name（内置组名），传 config_name 会导致 Plan 回显失效。
@@ -398,7 +452,12 @@ async def save_one_dragon_settings(
     )
     if native_leftover:
         one_dragon.write_user_one_dragon_settings(
-            root, script_id, user_id, config_name, native_leftover
+            root,
+            script_id,
+            user_id,
+            config_name,
+            native_leftover,
+            owner=_config_owner(script_config, user_id),
         )
 
 
@@ -416,7 +475,7 @@ def read_boss_claim_count(
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     user_config = _bettergi_user_config(script_config, user_id)
-    plan = user_config.OneDragon.Plan or ""
+    plan = _task_group(script_config, user_id).Plan or ""
     uid = one_dragon_plan.resolve_step_uid(plan, group_name)
     counts = boss_claim.decode_claim_counts(user_config.OneDragon.BossClaimCounts)
     limit = 0
@@ -441,7 +500,7 @@ async def reset_boss_claim_count(
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     user_config = _bettergi_user_config(script_config, user_id)
-    plan = user_config.OneDragon.Plan or ""
+    plan = _task_group(script_config, user_id).Plan or ""
     uid = one_dragon_plan.resolve_step_uid(plan, group_name)
     if not uid:
         return 0
@@ -470,8 +529,9 @@ async def set_plan_steps_enabled(
 
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
-    user_config = _bettergi_user_config(script_config, user_id)
-    plan = one_dragon_plan.parse_one_dragon_plan(user_config.OneDragon.Plan or "")
+    plan = one_dragon_plan.parse_one_dragon_plan(
+        _task_group(script_config, user_id).Plan or ""
+    )
     index = {str(step.get("name") or ""): step for step in plan}
     desired: dict[str, bool] = {}
     for name, enabled in steps:
@@ -490,11 +550,8 @@ async def set_plan_steps_enabled(
             index[name] = step
         else:
             target["enabled"] = enabled
-    await user_config.update(
-        type(user_config).model_validate(
-            {"OneDragon": {"Plan": one_dragon_plan.plan_to_json(plan)}}
-        ),
-        check_visibility=False,
+    await _commit_task_fields(
+        script_config, user_id, Plan=one_dragon_plan.plan_to_json(plan)
     )
     return len(desired)
 
@@ -517,7 +574,9 @@ def read_global_domain_settings(
     from bettergi_adapter.tools import one_dragon
 
     data = (
-        one_dragon.read_user_global_domain_settings(root, script_id, user_id)
+        one_dragon.read_user_global_domain_settings(
+            root, script_id, user_id, owner=_config_owner(script_config, user_id)
+        )
         if user_id
         else one_dragon.read_global_domain_settings(root)
     )
@@ -550,7 +609,10 @@ async def save_global_domain_settings(
         )
         if native_leftover:
             one_dragon.write_user_global_domain_settings(
-                script_id, user_id, native_leftover
+                script_id,
+                user_id,
+                native_leftover,
+                owner=_config_owner(script_config, user_id),
             )
     else:
         one_dragon.write_global_domain_settings(root, settings)
@@ -566,7 +628,9 @@ def read_global_stygian_settings(
     from bettergi_adapter.tools import one_dragon
 
     data = (
-        one_dragon.read_user_global_stygian_settings(root, script_id, user_id)
+        one_dragon.read_user_global_stygian_settings(
+            root, script_id, user_id, owner=_config_owner(script_config, user_id)
+        )
         if user_id
         else one_dragon.read_global_stygian_settings(root)
     )
@@ -599,7 +663,10 @@ async def save_global_stygian_settings(
         )
         if native_leftover:
             one_dragon.write_user_global_stygian_settings(
-                script_id, user_id, native_leftover
+                script_id,
+                user_id,
+                native_leftover,
+                owner=_config_owner(script_config, user_id),
             )
     else:
         one_dragon.write_global_stygian_settings(root, settings)
@@ -625,7 +692,9 @@ def save_script_group(
     projects = (data or {}).get("projects")
     if not isinstance(projects, list):
         raise ValueError("projects 必须为数组（按执行顺序的项目列表）")
-    existing = one_dragon.read_user_script_group(root, script_id, user_id, name)
+    existing = one_dragon.read_user_script_group(
+        root, script_id, user_id, name, owner=_config_owner(script_config, user_id)
+    )
     if one_dragon.is_switch_group(name) or one_dragon.is_switch_group(
         existing.get("name", "")
     ):
@@ -634,9 +703,120 @@ def save_script_group(
         key: value for key, value in existing.items() if key not in _GROUP_EDITOR_FIELDS
     }
     out = one_dragon.write_user_script_group(
-        root, script_id, user_id, name, {**preserved, **data}
+        root,
+        script_id,
+        user_id,
+        name,
+        {**preserved, **data},
+        owner=_config_owner(script_config, user_id),
     )
     return (out, len(projects))
+
+
+def _apply_queue_side_effects(
+    script_config: RuntimeBetterGIConfig,
+    user: BetterGIUserConfig,
+    patch: dict[str, Any],
+    *,
+    current_plan: str,
+    current_groups: list[str],
+) -> None:
+    """队列（``Queue``）变更的保存侧效果：清理 Plan 孤儿实例 + 生成录制配置组副本。
+
+    队列是唯一真相源：落盘 ``Queue`` 时，Plan 中不再被引用的战斗实例会残留成孤儿，
+    这里顺手剪掉；队列里的录制（KeyMouse）需要提前生成 owner 配置组副本，右栏才能
+    读到内容、运行时才能物化。**仅在 patch 含 Queue 时触发**，避免其它字段保存误伤；
+    被关闭（enabled=false）但仍在队列的行其实例保留。
+
+    两步都是尽力而为：失败只记日志，绝不阻断保存。
+    """
+
+    if "Queue" not in patch:
+        return
+    try:
+        from bettergi_adapter.tools import one_dragon_plan
+
+        plan = patch.get("Plan", current_plan) or ""
+        groups = patch.get("Groups", current_groups) or []
+        new_plan = one_dragon_plan.prune_plan_to_queue(plan, patch["Queue"], groups)
+        if new_plan != plan:
+            patch["Plan"] = new_plan
+    except Exception as e:  # pragma: no cover - 兜底：同步失败不应阻断保存
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "队列变更同步清理 Plan 孤儿实例失败（已忽略）: %s", e
+        )
+    try:
+        from bettergi_adapter.tools import config_source
+        from bettergi_adapter.tools import one_dragon as _od
+
+        root = Path(str(script_config.Info.RootPath or "")).expanduser()
+        queue = _od.parse_one_dragon_queue(patch["Queue"])
+        _od.ensure_keymouse_groups(
+            root,
+            str(script_config.uid),
+            str(user.uid),
+            [e.get("name") for e in queue if isinstance(e, dict)],
+            owner=config_source.config_owner(script_config, user),
+        )
+    except Exception:  # pragma: no cover - 兜底：生成失败不应阻断保存
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "为队列中的录制生成配置组副本失败（已忽略）", exc_info=True
+        )
+
+
+def read_shared_fields(script_id: str, user_id: str) -> dict[str, Any]:
+    """读取托管共享配置字段（账号页在 shared 来源下用它做视图投影）。"""
+
+    from bettergi_adapter.tools import config_source
+
+    script_config = _bettergi_script_config(script_id)
+    user = _bettergi_user_config(script_config, user_id)
+    if not config_source.is_shared(user):
+        raise ValueError("该账号未使用托管共享配置")
+    return config_source.shared_field_payload(script_config.Shared)
+
+
+async def save_shared_fields(
+    script_id: str, user_id: str, settings: dict[str, Any]
+) -> dict[str, Any]:
+    """写入托管共享配置字段（只接受共享白名单，账号必须处于 shared 来源）。
+
+    共享配置是**单一权威源**：这里直接改 ``script.Shared``，所有 shared 账号立即生效；
+    账号侧 ``OneDragon`` 保留不动（切回独立时仍回到自己原来的配置）。
+    """
+
+    from bettergi_adapter.tools import config_source
+
+    script_config = _bettergi_script_config(script_id)
+    user = _bettergi_user_config(script_config, user_id)
+    if not config_source.is_shared(user):
+        raise ValueError("该账号未使用托管共享配置")
+    # 直接调用（未先打开页面）时也补一次播种，保证第一次保存不丢账号原有配置
+    await config_source.ensure_shared_seed(script_config, user)
+    payload = {
+        key: value
+        for key, value in (settings or {}).items()
+        if key in config_source.SHARED_TASK_FIELDS
+    }
+    if not payload:
+        return config_source.shared_field_payload(script_config.Shared)
+    shared = script_config.Shared
+    _apply_queue_side_effects(
+        script_config,
+        user,
+        payload,
+        current_plan=str(shared.Plan or ""),
+        current_groups=list(shared.Groups or []),
+    )
+    await script_config.update(
+        type(script_config).model_validate({"Shared": payload}),
+        check_visibility=False,
+    )
+    return config_source.shared_field_payload(script_config.Shared)
 
 
 def read_game_info(script_id: str, detect_path: str) -> dict[str, str | None]:
@@ -651,44 +831,20 @@ def read_game_info(script_id: str, detect_path: str) -> dict[str, str | None]:
 def prepare_user_update(
     script: ConfigEntry, user: ConfigEntry, *, data: dict[str, Any]
 ) -> None:
-    script_id, user_id = str(script.uid), str(user.uid)
     script_cfg = cast(RuntimeBetterGIConfig, script)
-    uc = cast(BetterGIUserConfig, user)
+    user_cfg = cast(BetterGIUserConfig, user)
     # 队列是唯一真相源：落盘 OneDragon.Queue 时，清理 Plan 中不再被引用的战斗实例
     # （前端删除队列行只改 Queue，Plan 对应实例会残留成孤儿）。仅当 patch 含 Queue 时触发，
     # 避免其它字段保存误伤；被关闭（enabled=false）但仍在队列的行其实例保留。
     od = data.get("OneDragon") if isinstance(data, dict) else None
-    if isinstance(od, dict) and "Queue" in od:
-        try:
-            from bettergi_adapter.tools import one_dragon_plan
+    if isinstance(od, dict):
+        from bettergi_adapter.tools import config_source
 
-            plan = od.get("Plan", uc.OneDragon.Plan) or ""
-            groups = od.get("Groups", uc.OneDragon.Groups) or []
-            new_plan = one_dragon_plan.prune_plan_to_queue(plan, od["Queue"], groups)
-            if new_plan != plan:
-                od["Plan"] = new_plan
-            # 录制（KeyMouse）加入队列：提前生成 per-user 配置组副本（含单 KeyMouse 项目），
-            # 使右栏项目编辑能读到录制内容、运行时可被物化，避免「一条龙里没有内容」。
-            try:
-                from bettergi_adapter.tools import one_dragon as _od
-
-                _root = Path(str(script_cfg.Info.RootPath or "")).expanduser()
-                _queue = _od.parse_one_dragon_queue(od["Queue"])
-                _od.ensure_keymouse_groups(
-                    _root,
-                    script_id,
-                    user_id,
-                    [e.get("name") for e in _queue if isinstance(e, dict)],
-                )
-            except Exception:  # pragma: no cover - 兜底：生成失败不应阻断保存
-                import logging
-
-                logging.getLogger(__name__).warning(
-                    "为队列中的录制生成配置组副本失败（已忽略）", exc_info=True
-                )
-        except Exception as e:  # pragma: no cover - 兜底：同步失败不应阻断保存
-            import logging
-
-            logging.getLogger(__name__).warning(
-                "队列变更同步清理 Plan 孤儿实例失败（已忽略）: %s", e
-            )
+        current = config_source.task_fields(script_cfg, user_cfg)
+        _apply_queue_side_effects(
+            script_cfg,
+            user_cfg,
+            od,
+            current_plan=str(current.Plan or ""),
+            current_groups=list(current.Groups or []),
+        )
