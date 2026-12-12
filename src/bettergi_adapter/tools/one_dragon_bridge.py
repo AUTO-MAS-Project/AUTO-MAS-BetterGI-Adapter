@@ -150,6 +150,8 @@ def build_execution_segments(
     plan_steps: list[dict[str, Any]],
     custom_kinds: frozenset[str],
     default_strategy_path: str = "",
+    *,
+    owner: str | None = None,
 ) -> list[dict[str, Any]]:
     """按左栏队列顺序把执行层切成「段」，每段对应一个配置组文件。
 
@@ -207,7 +209,9 @@ def build_execution_segments(
         if kind not in custom_kinds:
             continue
         instance = str(entry.get("step") or "").strip() or name
-        group = resolve_custom_group(root_path, script_id, user_id, instance, name)
+        group = resolve_custom_group(
+            root_path, script_id, user_id, instance, name, owner=owner
+        )
         projects = group.get("projects") if isinstance(group, dict) else None
         if not isinstance(projects, list) or not projects:
             continue

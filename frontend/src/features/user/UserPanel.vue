@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
-import { HistoryOutlined, ReloadOutlined, SettingOutlined } from '@ant-design/icons-vue'
+import {
+  HistoryOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+  SwapOutlined,
+} from '@ant-design/icons-vue'
 import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
-import { FieldLabelWithHint, SectionCard } from '@auto-mas/ui'
+import { FieldLabelWithHint, NoData, SectionCard } from '@auto-mas/ui'
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
 import { useBetterGiAccount, type Domain, type Option } from '../../shared/api'
 import {
@@ -14,6 +19,7 @@ import {
 } from '../../shared/operations'
 import type { UserActions } from './userActions'
 import type { Entry } from '../../shared/queue'
+import { saveTaskFields } from '../../shared/taskFields'
 import { useCatalogs } from './useCatalogs'
 import { MAS_CONFIG_NAME, useDragonQueue } from './useDragonQueue'
 import DragonQueue from './DragonQueue.vue'
@@ -24,7 +30,13 @@ import GroupSettings from './GroupSettings.vue'
 import GroupProjects from './GroupProjects.vue'
 import GameClient from './GameClient.vue'
 import SettingInput from './SettingInput.vue'
+import SettingsPicker from './SettingsPicker.vue'
 import TeamSettings from './TeamSettings.vue'
+import { useGroupSettings } from './useGroupSettings'
+import {
+  BUILTIN_GROUP_SETTING_SECTIONS,
+  type DragonSettingField,
+} from '../../shared/groupSettingsSchema'
 
 /**
  * 账号编辑整页：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
@@ -47,12 +59,19 @@ function saveFields(group: string, fields: Record<string, Value>) {
   })
 }
 
+/** 任务字段落库：共享来源写托管 `Shared`，其余写本账号（见 shared/taskFields）。 */
+function saveTask(fields: Record<string, Value>) {
+  return runOperation(() => saveTaskFields(editor, fields))
+}
+
 const ready = ref(false)
 const strategies = ref<Option[]>([])
 const domains = ref<Domain[]>([])
 const oneDragonConfigs = ref<Option[]>([])
 const assetError = ref('')
-const dailyRewardPartyDraft = ref(String(config.value.OneDragon?.DailyRewardPartyName ?? ''))
+const dailyRewardPartyDraft = ref(
+  String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')
+)
 const addOpen = ref(false)
 const renameOpen = ref(false)
 const renameTarget = ref<Entry | null>(null)
@@ -64,11 +83,116 @@ const queue = useDragonQueue(editor, catalogs)
 
 /** 原生来源：MAS 任务面板整体隐藏（由 BGI 原生配置接管）。 */
 const masEnabled = computed(() => config.value.Info?.Base !== 'native')
+/** 当前是否共享配置（任务区横幅与标签用）。 */
+const shared = computed(() => account.isShared.value)
+/** 共享横幅：说明影响范围 + 使用共享配置的账号数。 */
+const sharedBannerDesc = computed(
+  () =>
+    `${t('bettergiSharedConfigBannerDesc')}${t('bettergiSharedConfigBannerCount', {
+      count: account.sharedAccountCount.value,
+    })}`
+)
+/** 一条龙配置名展示：共享/独立用不同槽位名（后端文件名不变，仅展示）。 */
+const masConfigLabel = computed(() =>
+  shared.value ? t('bettergiSharedConfigSlot') : MAS_CONFIG_NAME
+)
 const selected = computed(() => queue.selected.value)
-const oneDragon = computed(() => config.value.OneDragon ?? {})
+/** 任务字段有效视图：共享来源读托管 `Shared`，其余读本账号。 */
+const oneDragon = computed(() => editor.values.value.OneDragon ?? {})
 
 const nameLocked = computed(() => selected.value?.kind === 'builtin')
 const projectGroupName = computed(() => (selected.value ? queue.groupName(selected.value) : ''))
+
+/**
+ * 内置组设置状态挂在这里（而不是面板内部）：
+ * 内联面板与「放大」弹窗要共用同一份草稿，否则两边各写各的会互相覆盖。
+ */
+const settings = useGroupSettings(editor, {
+  group: () => (selected.value?.kind === 'builtin' ? selected.value.name : ''),
+  instance: () => (selected.value ? queue.groupName(selected.value) : ''),
+  sections: () =>
+    selected.value?.kind === 'builtin'
+      ? (BUILTIN_GROUP_SETTING_SECTIONS[selected.value.name] ?? [])
+      : [],
+})
+
+/**
+ * 切行/实例改名都要重新读：步骤名由「同组行里 uid 最小者」决定，删掉首实例会让
+ * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键。
+ */
+const settingsKey = computed(() =>
+  selected.value?.kind === 'builtin'
+    ? `${selected.value.uid}:${queue.groupName(selected.value)}`
+    : ''
+)
+
+const zoomOpen = ref(false)
+
+/**
+ * 最近一次「已接受」的组键：保存失败时用它把选中行退回去。
+ * 与 `settingsKey` 分开是因为后者是用户操作的目标，前者是真正落定过的状态。
+ */
+const appliedSettingsKey = ref('')
+/** 回退选中行会再次触发下面的 watcher，用它跳过那一轮。 */
+const revertingSelection = ref(false)
+
+watch(settingsKey, async next => {
+  if (revertingSelection.value) {
+    revertingSelection.value = false
+    return
+  }
+  // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
+  // 若在这里继续走 reset()，界面会显示下一组的服务端值，而这一组还背着未落库的修改。
+  const flushed = await settings.flushPending(true)
+  if (!flushed && appliedSettingsKey.value && next !== appliedSettingsKey.value) {
+    const target = queue.rows.value.find(
+      row => `${row.uid}:${queue.groupName(row)}` === appliedSettingsKey.value
+    )
+    if (target) {
+      revertingSelection.value = true
+      queue.selectedUid.value = target.uid
+    }
+    props.panel.notify('error', t('bettergiSettingsSwitchBlocked'))
+    return
+  }
+  zoomOpen.value = false
+  settings.reset()
+  appliedSettingsKey.value = next
+  if (!next) return
+  await settings.read()
+})
+
+/** 策略弹窗：顶部「通用战斗策略」与右栏策略字段共用同一个（field 为空即页面字段）。 */
+const strategyOpen = ref(false)
+const strategyField = ref<DragonSettingField>()
+
+const pageStrategyLabel = computed(() => {
+  const current = String(oneDragon.value.AutoBossStrategyName ?? '')
+  if (!current) return ''
+  return strategies.value.find(item => item.value === current)?.label ?? current
+})
+
+const strategyCurrent = computed(() => {
+  const field = strategyField.value
+  if (!field) return String(oneDragon.value.AutoBossStrategyName ?? '')
+  const source = field.source ?? 'dragon'
+  return String(settings.store.value[source]?.[field.key] ?? '')
+})
+
+function openStrategyPicker(field?: DragonSettingField) {
+  strategyField.value = field
+  strategyOpen.value = true
+}
+
+function confirmStrategy(value: string) {
+  const field = strategyField.value
+  strategyOpen.value = false
+  if (!field) {
+    updateOneDragon({ AutoBossStrategyName: value })
+    return
+  }
+  settings.update(field, value)
+}
 
 /** 基本信息里的账号/密码字段（BasicInfoBlock 的 extra-fields 契约）。 */
 const accountFields = computed(() => [
@@ -88,15 +212,16 @@ const accountFields = computed(() => [
   },
 ])
 
-/** 配置来源三态：BetterGI 的共享配置按账号独立落地，故 shared 置灰。 */
+/**
+ * 配置来源三态：shared = 托管级共享配置（任务字段与副本在托管内共用一份），
+ * independent = 账号独立，native = 直接用 BetterGI 原生配置。
+ */
 const configModeOptions = computed(() => [
   {
     value: 'shared',
     title: t('configModeShared'),
     description: t('configModeSharedDesc'),
     icon: 'file' as const,
-    disabled: true,
-    disabledReason: t('scriptModeDisabled'),
   },
   {
     value: 'independent',
@@ -120,7 +245,7 @@ const pushLogModeOptions = computed(() => [
 const pushLogMode = computed(() => String(config.value.Notify?.PushLogMode ?? '汇总'))
 
 watch(
-  () => config.value.OneDragon?.DailyRewardPartyName,
+  () => editor.values.value.OneDragon?.DailyRewardPartyName,
   next => {
     dailyRewardPartyDraft.value = String(next ?? '')
   }
@@ -195,18 +320,57 @@ watch(
 const retryOptions = () => void runOperation(loadOptions)
 
 function commitDailyRewardParty() {
-  const current = String(config.value.OneDragon?.DailyRewardPartyName ?? '')
+  const current = String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')
   if (dailyRewardPartyDraft.value === current) return
-  void saveFields('OneDragon', { DailyRewardPartyName: dailyRewardPartyDraft.value })
+  void saveTask({ DailyRewardPartyName: dailyRewardPartyDraft.value })
 }
 
 function updateOneDragon(fields: Record<string, Value>) {
-  void saveFields('OneDragon', fields)
+  void saveTask(fields)
 }
 
 /** 采集节点详情：`Notify.PushLogMode` 只接受三态字面量。 */
 function commitPushLogMode(value: unknown) {
   void saveFields('Notify', { PushLogMode: String(value ?? '汇总') })
+}
+
+/** 「添加配置」按钮文案：共享 → 添加到独立；独立 → 添加到共享。 */
+const copyTargetLabel = computed(() =>
+  shared.value ? t('bettergiCopyToIndependent') : t('bettergiCopyToShared')
+)
+
+/**
+ * 把当前来源的任务配置复制到另一份（shared ⇄ independent）。
+ *
+ * 方向由账号当前来源决定；复制会覆盖目标侧字段与同名副本文件，因此先弹确认，
+ * 并在后端复制前自动归档一份当前配置（可经「配置恢复」找回）。
+ */
+async function copyTaskConfig() {
+  const toShared = !shared.value
+  const result = await panel.confirm({
+    title: t('bettergiCopyTaskTitle'),
+    message: toShared
+      ? t('bettergiCopyToSharedConfirm')
+      : t('bettergiCopyToIndependentConfirm'),
+    confirmText: copyTargetLabel.value,
+    cancelText: t('cancel'),
+    danger: !toShared,
+  })
+  if (!result.confirmed) return
+  await runOperation(async () => {
+    const data = await editor.post<{ fields?: number; files?: number }>(
+      'one-dragon/copy-task-config',
+      {}
+    )
+    await reloadContext()
+    panel.notify(
+      'success',
+      t('bettergiCopyTaskDone', {
+        fields: data?.fields ?? 0,
+        files: data?.files ?? 0,
+      })
+    )
+  })
 }
 
 function openAdd() {
@@ -253,6 +417,21 @@ function removeRow(row: Entry) {
       if (result.confirmed) queue.remove(row)
     })
 }
+
+/** 批量移除：与单行移除同一套确认，确认后一次落库。 */
+function removeRows(rows: Entry[]) {
+  void panel
+    .confirm({
+      title: t('bettergiMultiRemoveTitle'),
+      message: t('bettergiMultiRemoveContent'),
+      confirmText: t('bettergiMultiRemove'),
+      cancelText: t('cancel'),
+      danger: true,
+    })
+    .then(result => {
+      if (result.confirmed) queue.removeMany(rows)
+    })
+}
 </script>
 
 <template>
@@ -286,7 +465,16 @@ function removeRow(row: Entry) {
         :quick-config-readonly="true"
         :options="configModeOptions"
         :base-binding="{ group: 'Info', field: 'Base' }"
-        :quick-config-binding="{ group: 'Info', field: 'IfQuickConfig' }"
+        :quick-config-binding="shared ? undefined : { group: 'Info', field: 'IfQuickConfig' }"
+      />
+
+      <!-- 共享配置：任务字段与副本落在托管 Default，改动会同步到所有 shared 账号 -->
+      <a-alert
+        v-if="shared"
+        type="warning"
+        show-icon
+        :message="t('bettergiSharedConfigBanner')"
+        :description="sharedBannerDesc"
       />
 
       <a-row :gutter="24">
@@ -309,6 +497,15 @@ function removeRow(row: Entry) {
             />
           </a-form-item>
         </a-col>
+        <a-col v-if="masEnabled" :xs="24" :md="12">
+          <a-form-item>
+            <template #label><span class="bgi-form-label">&nbsp;</span></template>
+            <a-button size="large" block :disabled="disabled" @click="copyTaskConfig">
+              <template #icon><SwapOutlined /></template>
+              {{ copyTargetLabel }}
+            </a-button>
+          </a-form-item>
+        </a-col>
       </a-row>
     </BasicInfoBlock>
 
@@ -327,8 +524,10 @@ function removeRow(row: Entry) {
             v-if="masEnabled"
             type="info"
             show-icon
-            :message="t('bettergiMasConfigHowTo')"
-            :description="t('bettergiMasConfigHowTo2')"
+            :message="shared ? t('bettergiSharedConfigHowTo') : t('bettergiMasConfigHowTo')"
+            :description="
+              shared ? t('bettergiSharedConfigHowTo2') : t('bettergiMasConfigHowTo2')
+            "
           />
 
           <a-row :gutter="24">
@@ -347,11 +546,11 @@ function removeRow(row: Entry) {
                   show-search
                   option-filter-prop="label"
                   :value="
-                    masEnabled ? MAS_CONFIG_NAME : String(config.Task?.OneDragonConfigName ?? '')
+                    masEnabled ? masConfigLabel : String(config.Task?.OneDragonConfigName ?? '')
                   "
                   :options="
                     masEnabled
-                      ? [{ label: MAS_CONFIG_NAME, value: MAS_CONFIG_NAME }]
+                      ? [{ label: masConfigLabel, value: masConfigLabel }]
                       : oneDragonConfigs
                   "
                   :disabled="disabled || masEnabled"
@@ -417,7 +616,7 @@ function removeRow(row: Entry) {
                 />
               </a-col>
               <a-col :xs="24" :md="12">
-                <SettingInput
+                <SettingsPicker
                   :editor="editor"
                   :field="{
                     key: 'AutoBossStrategyName',
@@ -425,10 +624,10 @@ function removeRow(row: Entry) {
                     type: 'strategy',
                     help: 'bettergiBattleStrategyHint',
                   }"
-                  :value="oneDragon.AutoBossStrategyName"
-                  :options="strategies"
+                  :value="pageStrategyLabel"
                   :disabled="disabled"
-                  @change="updateOneDragon({ AutoBossStrategyName: $event })"
+                  @pick="openStrategyPicker()"
+                  @clear="updateOneDragon({ AutoBossStrategyName: '' })"
                 />
               </a-col>
             </a-row>
@@ -443,6 +642,7 @@ function removeRow(row: Entry) {
                 @rename="openRename"
                 @copy="(row: Entry) => queue.duplicate(row)"
                 @remove="removeRow"
+                @remove-many="removeRows"
               />
 
               <div class="bettergi-groups-detail-pane">
@@ -464,10 +664,10 @@ function removeRow(row: Entry) {
                   </div>
 
                   <template v-if="context?.rootConfigured">
-                    <!-- key 绑定行实例 uid：切换队列行时重建面板，避免复用上一行的本地状态 -->
+                    <!-- 状态在页面级（settings），所以不需要按 uid 重建；放大时只渲染弹窗那一份，
+                         避免同一组出现两个面板实例互相覆盖草稿 -->
                     <GroupSettings
-                      v-if="selected.kind === 'builtin'"
-                      :key="`group:${selected.uid}`"
+                      v-if="selected.kind === 'builtin' && !zoomOpen"
                       :editor="editor"
                       :group="selected.name"
                       :instance="queue.groupName(selected)"
@@ -475,9 +675,12 @@ function removeRow(row: Entry) {
                       :domains="domains"
                       :disabled="disabled"
                       :t="t"
+                      :settings="settings"
+                      :on-pick-strategy="openStrategyPicker"
+                      @zoom="zoomOpen = true"
                     />
                     <GroupProjects
-                      v-else
+                      v-else-if="selected.kind !== 'builtin'"
                       :key="`project:${selected.uid}`"
                       :editor="editor"
                       :row="selected"
@@ -504,6 +707,7 @@ function removeRow(row: Entry) {
         :domains="domains"
         :disabled="disabled"
         :t="t"
+        :open-target="catalogs.openTarget"
       />
     </a-form>
 
@@ -532,5 +736,52 @@ function removeRow(row: Entry) {
       :t="t"
       @confirm="confirmDuplicate"
     />
+
+    <!-- 放大：与内联面板共用同一个 settings 实例（同一份草稿、同一条落库链） -->
+    <a-modal
+      v-model:open="zoomOpen"
+      :footer="null"
+      :width="980"
+      :z-index="1050"
+      :title="selected ? `${t('bettergiGroupSettingsZoom')} · ${queue.label(selected)}` : t('bettergiGroupSettingsZoom')"
+    >
+      <GroupSettings
+        v-if="zoomOpen && selected && selected.kind === 'builtin'"
+        embedded
+        :editor="editor"
+        :group="selected.name"
+        :instance="queue.groupName(selected)"
+        :strategies="strategies"
+        :domains="domains"
+        :disabled="disabled"
+        :t="t"
+        :settings="settings"
+        :on-pick-strategy="openStrategyPicker"
+      />
+    </a-modal>
+
+    <!-- 策略选择：顶部字段与右栏策略共用（field 为空表示写页面字段） -->
+    <a-modal
+      v-model:open="strategyOpen"
+      :title="t('bettergiBattleStrategy')"
+      :footer="null"
+      :width="560"
+      :z-index="1100"
+    >
+      <div v-if="strategies.length" class="bgi-picker-list">
+        <a-button
+          v-for="item in strategies"
+          :key="item.value"
+          type="text"
+          block
+          class="bgi-picker-item"
+          :class="{ active: strategyCurrent === item.value }"
+          @click="confirmStrategy(item.value)"
+        >
+          {{ item.label }}
+        </a-button>
+      </div>
+      <NoData v-else :description="t('bettergiPickerSelectStrategy')" />
+    </a-modal>
   </div>
 </template>

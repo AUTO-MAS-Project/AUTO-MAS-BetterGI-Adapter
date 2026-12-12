@@ -43,6 +43,7 @@ from auto_mas_core.host.config_hints import migrate_legacy_fields
 from auto_mas_core.host.config_types import (
     FilePath,
     FolderPath,
+    JsonDictString,
     JsonListString,
 )
 from auto_mas_core.host.models_config_queue import Webhook
@@ -74,6 +75,92 @@ class DesktopSessionRunFields(ConfigGroup):
     )
 
 
+class ShareableTaskFields(ConfigGroup):
+    """一条龙任务字段中**可被 shared 账号共用**的部分。
+
+    账号的 ``OneDragon`` 段与托管的 ``Shared`` 段共用本基类：字段、默认值与描述
+    只写一份，避免共享/独立两套模型漂移。账号私有字段（``BossClaimCounts``）留在
+    子类里，绝不进入共享配置。
+    """
+
+    AutoBossStrategyName: str = Field(
+        default_factory=lambda: "",
+        description="战斗策略（对应 BetterGI 一条龙的 AutoBossStrategyName，留空不覆盖） 默认「根据队伍自动选择」为 BetterGI 内置策略名",
+    )
+
+    CustomGroups: JsonListString = Field(
+        default_factory=lambda: "[]",
+        description='自定义配置组列表：JSON 数组字符串，元素为 {"name": str, "enabled": bool}',
+    )
+
+    DailyRewardPartyName: str = Field(
+        default_factory=lambda: "",
+        description="领取奖励队伍（对应 BetterGI 一条龙的 DailyRewardPartyName，留空不覆盖）",
+    )
+
+    Groups: list[str] = Field(
+        default_factory=lambda: [
+            "领取邮件",
+            "合成树脂",
+            "自动幽境危战",
+            "自动地脉花",
+            "自动首领讨伐",
+            "自动秘境",
+            "领取尘歌壶奖励",
+            "领取每日奖励",
+        ],
+        description="一条龙要执行的内置配置组（按组名，默认全部 8 组开启）",
+    )
+
+    IfUseCustomGroups: bool = Field(
+        default_factory=lambda: False,
+        description="是否管理自定义配置组（总开关；OFF 时沿 BetterGI 原生设置，自定义组原样保留）",
+    )
+
+    IfUseTeams: bool = Field(
+        default_factory=lambda: False,
+        description="「队伍配置」总开关（胶囊开关）：ON 时表格内队伍参与运行时「战斗场景」选队； OFF 时数据保留但不参与匹配（通用队伍 PartyName/AutoBossStrategyName 照旧生效）。",
+    )
+
+    PartyName: str = Field(
+        default_factory=lambda: "",
+        description="战斗队伍（对应 BetterGI 一条龙的通用 PartyName，留空不覆盖）",
+    )
+
+    Plan: str = Field(
+        default_factory=lambda: "",
+        description="一条龙执行计划（Plan）JSON 字符串：{version, steps:[{uid,kind,name,enabled,settings}]}。 战斗 4 项（自动秘境/自动地脉花/自动幽境危战/自动首领讨伐）直连执行层时由本字段 承载其 per-任务参数；右栏对应设置仅写入本字段（不落原生一条龙配置）。",
+    )
+
+    Queue: JsonListString = Field(
+        default_factory=lambda: "[]",
+        description='一条龙队列（可视化编排）：JSON 数组字符串，按执行顺序存储，元素为 {"kind": str, "name": str}（kind ∈ builtin/js/pathing/scriptgroup/custom， 内置组名命中时后端强制 builtin）。仅表达顺序与成员（含同名重复实例）， 行启停仍由 Groups / CustomGroups 承载；为空或非法时回退旧行为 （按副本 TaskOrder 相对顺序，不重排）。',
+    )
+
+    Teams: JsonListString = Field(
+        default_factory=lambda: "[]",
+        description='队伍配置表：JSON 数组字符串，数组顺序即界面展示顺序（可拖拽重排），元素为 {"name": str,            # 队伍名称（游戏内队伍名） "strategy": str,        # 战斗策略名（留空 = 跟随通用策略 AutoBossStrategyName） "scenes": {             # 战斗场景（可跨标签页任意叠加，空则本行不参与匹配） "domain": [{"region": str, "domain": str, "reward": str}],   # 秘境：地区/秘境名/奖励档 "leyline": [{"country": str, "type": str}],                  # 地脉花：地区/地脉类型 "boss": [{"region": str, "boss": str}]},                     # 首领讨伐：地区/首领名 "note": str,            # 备注 "enabled": bool}        # 启用状态 序号 0 的「通用队伍」不落本字段（直绑 PartyName / AutoBossStrategyName）。 运行期由 team_resolver 按 L1 精确匹配 + 随机选取，写入 Plan 步骤的 masTeamOverride / masStrategyOverride（最高优先级，压过每周行与步骤级字段）。',
+    )
+
+    UseExecutionLayer: bool = Field(
+        default_factory=lambda: True,
+        description="是否启用「直连执行层」：战斗 4 项由 MAS 自编排 Plan 驱动（按需求恒开，预留开关）。",
+    )
+
+
+class SharedTaskFields(ShareableTaskFields):
+    """托管级共享配置（``shared`` 来源账号共用）。
+
+    与账号的 ``OneDragon`` 段字段一致，唯一区别是没有 ``BossClaimCounts``
+    （累计领奖次数按账号统计），并多一个 ``SeededAt`` 幂等标记。
+    """
+
+    SeededAt: Annotated[str, ui(visibility=UiVisibility.HIDE)] = Field(
+        default_factory=lambda: "",
+        description="共享配置首次播种时间（ISO 字符串，空=尚未播种；仅用于幂等，不参与运行）",
+    )
+
+
 class BetterGIUserConfig(UserEntry):
     "BetterGI 账号配置（更好的原神）"
 
@@ -93,10 +180,12 @@ class BetterGIUserConfig(UserEntry):
                 name="Mode",
                 convert=_utils_constants.normalize_base_source,
             ),
-            ui(options=["independent", "native"]),
+            ui(options=["shared", "independent", "native"]),
         ] = Field(
             default_factory=lambda: "independent",
-            description="base 来源（shared=共享/independent=独立/native=原生）",
+            description="base 来源（shared=托管级共享/independent=账号独立/native=原生）："
+            "shared 时任务字段写在托管的 Shared 段、副本落在 data/{script}/Default，"
+            "所有 shared 账号共用一份；independent 按账号独立；native 不读写 MAS 配置",
         )
 
         Id: Annotated[str, encrypted()] = Field(
@@ -151,69 +240,15 @@ class BetterGIUserConfig(UserEntry):
 
     Notify: NotifyFields = Field(default_factory=NotifyFields)
 
-    class OneDragonFields(ConfigGroup):
-        AutoBossStrategyName: str = Field(
-            default_factory=lambda: "",
-            description="战斗策略（对应 BetterGI 一条龙的 AutoBossStrategyName，留空不覆盖） 默认「根据队伍自动选择」为 BetterGI 内置策略名",
-        )
+    class OneDragonFields(ShareableTaskFields):
+        """账号侧任务字段：共享字段 + 账号私有的累计领奖次数。"""
 
-        CustomGroups: JsonListString = Field(
-            default_factory=lambda: "[]",
-            description='自定义配置组列表：JSON 数组字符串，元素为 {"name": str, "enabled": bool}',
-        )
-
-        DailyRewardPartyName: str = Field(
-            default_factory=lambda: "",
-            description="领取奖励队伍（对应 BetterGI 一条龙的 DailyRewardPartyName，留空不覆盖）",
-        )
-
-        Groups: list[str] = Field(
-            default_factory=lambda: [
-                "领取邮件",
-                "合成树脂",
-                "自动幽境危战",
-                "自动地脉花",
-                "自动首领讨伐",
-                "自动秘境",
-                "领取尘歌壶奖励",
-                "领取每日奖励",
-            ],
-            description="一条龙要执行的内置配置组（按组名，默认全部 8 组开启）",
-        )
-
-        IfUseCustomGroups: bool = Field(
-            default_factory=lambda: False,
-            description="是否管理自定义配置组（总开关；OFF 时沿 BetterGI 原生设置，自定义组原样保留）",
-        )
-
-        IfUseTeams: bool = Field(
-            default_factory=lambda: False,
-            description="「队伍配置」总开关（胶囊开关）：ON 时表格内队伍参与运行时「战斗场景」选队； OFF 时数据保留但不参与匹配（通用队伍 PartyName/AutoBossStrategyName 照旧生效）。",
-        )
-
-        PartyName: str = Field(
-            default_factory=lambda: "",
-            description="战斗队伍（对应 BetterGI 一条龙的通用 PartyName，留空不覆盖）",
-        )
-
-        Plan: str = Field(
-            default_factory=lambda: "",
-            description="一条龙执行计划（Plan）JSON 字符串：{version, steps:[{uid,kind,name,enabled,settings}]}。 战斗 4 项（自动秘境/自动地脉花/自动幽境危战/自动首领讨伐）直连执行层时由本字段 承载其 per-任务参数；右栏对应设置仅写入本字段（不落原生一条龙配置）。",
-        )
-
-        Queue: JsonListString = Field(
-            default_factory=lambda: "[]",
-            description='一条龙队列（可视化编排）：JSON 数组字符串，按执行顺序存储，元素为 {"kind": str, "name": str}（kind ∈ builtin/js/pathing/scriptgroup/custom， 内置组名命中时后端强制 builtin）。仅表达顺序与成员（含同名重复实例）， 行启停仍由 Groups / CustomGroups 承载；为空或非法时回退旧行为 （按副本 TaskOrder 相对顺序，不重排）。',
-        )
-
-        Teams: JsonListString = Field(
-            default_factory=lambda: "[]",
-            description='队伍配置表：JSON 数组字符串，数组顺序即界面展示顺序（可拖拽重排），元素为 {"name": str,            # 队伍名称（游戏内队伍名） "strategy": str,        # 战斗策略名（留空 = 跟随通用策略 AutoBossStrategyName） "scenes": {             # 战斗场景（可跨标签页任意叠加，空则本行不参与匹配） "domain": [{"region": str, "domain": str, "reward": str}],   # 秘境：地区/秘境名/奖励档 "leyline": [{"country": str, "type": str}],                  # 地脉花：地区/地脉类型 "boss": [{"region": str, "boss": str}]},                     # 首领讨伐：地区/首领名 "note": str,            # 备注 "enabled": bool}        # 启用状态 序号 0 的「通用队伍」不落本字段（直绑 PartyName / AutoBossStrategyName）。 运行期由 team_resolver 按 L1 精确匹配 + 随机选取，写入 Plan 步骤的 masTeamOverride / masStrategyOverride（最高优先级，压过每周行与步骤级字段）。',
-        )
-
-        UseExecutionLayer: bool = Field(
-            default_factory=lambda: True,
-            description="是否启用「直连执行层」：战斗 4 项由 MAS 自编排 Plan 驱动（按需求恒开，预留开关）。",
+        BossClaimCounts: Annotated[JsonDictString, ui(visibility=UiVisibility.HIDE)] = (
+            Field(
+                default_factory=lambda: "{}",
+                description='首领讨伐累计成功领奖次数：JSON 对象，键为执行层步骤 uid（原生路径为 "native"）；'
+                "与 BGI 的 AutoBossCompletedRunCount 无关，由 MAS 维护",
+            )
         )
 
     OneDragon: OneDragonFields = Field(default_factory=OneDragonFields)
@@ -255,7 +290,9 @@ class BetterGIUserConfig(UserEntry):
             }
         )
         if self.Info.IfQuickConfig:
-            config_name = "MAS独立配置"
+            from .tools.config_source import is_shared
+
+            config_name = "MAS共享配置" if is_shared(self) else "MAS独立配置"
         else:
             config_name = self.Task.OneDragonConfigName or "未设置"
         tags.append({"text": f"一条龙：{config_name}", "color": "orange"})
@@ -308,14 +345,17 @@ class BetterGIUserConfig(UserEntry):
 
     @virtual_field("info.config_path")
     def plugin_config_path(self):
-        """账号编辑目录恒按托管和账号分桶。"""
+        """账号编辑目录：shared 来源指向托管共享目录（``Default``），其余按账号分桶。"""
         from auto_mas_core import Config
+
+        from .tools.config_source import DEFAULT_OWNER, is_shared
 
         users = self.parent
         script = users.parent if users is not None else None
         if not isinstance(script, BetterGIConfig):
             return ""
-        return str(Config.data_path / str(script.uid) / str(self.uid))
+        owner = DEFAULT_OWNER if is_shared(self) else str(self.uid)
+        return str(Config.data_path / str(script.uid) / owner)
 
     @virtual_field("info.enabled")
     def plugin_enabled(self):
@@ -330,9 +370,35 @@ class BetterGIUserConfig(UserEntry):
     async def apply_config_source(
         user: BetterGIUserConfig, event: FieldChangeEvent
     ) -> None:
-        """来源切换时同步运行路径使用的旧开关。"""
+        """来源切换时同步派生开关，并做「只补缺」的共享配置播种。
+
+        - ``IfQuickConfig`` 由来源派生（native=关，shared/independent=开），保持旧语义；
+        - 切到 shared：把本账号的任务字段与副本播种为托管共享配置（幂等，见
+          ``tools.config_source.seed_shared_from_user``），否则用户切过去会像丢了配置；
+        - 切回 independent：账号目录为空时从共享配置补一份，切回来接得上。
+
+        播种失败只记日志，绝不阻断来源切换。
+        """
         user.Info.IfQuickConfig = event.value != "native"
         await user.commit()
+
+        from .tools.config_source import (
+            BASE_INDEPENDENT,
+            BASE_SHARED,
+            config_base,
+            script_of,
+            seed_account_from_shared,
+            seed_shared_from_user,
+        )
+
+        script = script_of(user)
+        if script is None:
+            return
+        base = config_base(user)
+        if base == BASE_SHARED:
+            await seed_shared_from_user(script, user)
+        elif base == BASE_INDEPENDENT:
+            await seed_account_from_shared(script, user)
 
 
 BetterGIUserConfig.connect(
@@ -389,6 +455,11 @@ class BetterGIConfig(ScriptEntry):
 
     Info: InfoFields = Field(default_factory=InfoFields)
 
+    # 托管级共享配置（`Info.Base = shared` 的账号共用）：一段任务字段 + 一份
+    # `data/{script_id}/Default` 副本目录。它是数据载体，界面由账号页按来源投影渲染，
+    # 不单独出编辑页；首次切换来源时由 apply_config_source 播种。
+    Shared: SharedTaskFields = Field(default_factory=SharedTaskFields)
+
     class RunFields(DesktopSessionRunFields):
         AccountSwitchMethod: Literal["BGI", "MAS"] = Field(
             default_factory=lambda: "MAS",
@@ -414,7 +485,8 @@ class BetterGIConfig(ScriptEntry):
 
         UseAdmin: bool = Field(
             default_factory=lambda: True,
-            description="是否以管理员权限启动 BetterGI。默认提权（贴近旧行为）；若 MAS 平时以非管理员 运行、又不希望每次启动 BGI 都弹 UAC（无人值守任务尤其容易挂在授权上），可关闭。 MAS 自身已提权时，即使此处开启，也不会重复触发 UAC（子进程自动继承管理员令牌）。",
+            description="以管理员身份运行 MAS 时 BetterGI 也以管理员权限启动（子进程继承令牌）；MAS 未提权时以普通权限启动，并在调度日志提示。"
+            "不会单独用 runas 提权 BGI——提权后的 BGI 无法被 MAS 接管（OpenProcess 拒绝访问）或可靠终止。",
         )
 
     Run: RunFields = Field(default_factory=RunFields)

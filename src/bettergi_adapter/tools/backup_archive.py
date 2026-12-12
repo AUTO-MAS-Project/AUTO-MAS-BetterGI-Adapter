@@ -64,12 +64,14 @@ from pathlib import Path
 from auto_mas_core.host.utils import get_logger
 from auto_mas_core.host.utils_common_config import archive as _utils_config_archive
 
+from . import config_source
+
 OVERLAY_SIDECAR_NAME = _utils_config_archive.OVERLAY_SIDECAR_NAME
 read_overlay_sidecar = _utils_config_archive.read_overlay_sidecar
 
 logger = get_logger("BetterGI 配置备份")
 
-# ══════════════════ MAS 账号配置（per-user 副本 + 字段侧车） ══════════════════
+# ══════════════════ MAS 账号配置（owner 副本 + 字段侧车） ══════════════════
 
 _OVERLAY_KEY_GROUPS = {
     "Task": ("OneDragonConfigName",),
@@ -131,26 +133,63 @@ _OVERLAY_FIELD_LABELS = {
 """侧车字段中文标签（对齐 BetterGI 编辑页词表）"""
 
 _PER_USER_SUB_DIRS = ("OneDragon", "ScriptGroup", "GlobalDomain", "GlobalStygian")
-"""per-user 副本子目录（前端端点直接读写、页面编辑对象）"""
+"""MAS 配置副本子目录（前端端点直接读写、页面编辑对象）；shared/independent 同构。"""
+
+_SHARED_KEYS = frozenset(config_source.SHARED_TASK_FIELDS)
+"""侧车中属于**托管共享配置**的字段（恢复时回到 ``script.Shared``，而不是账号）。"""
 
 
-def read_overlay_values(config) -> dict:
-    """读取配置对象的 BetterGI 页面字段（鸭子类型，仅需 ``get(group, key)``）。
+def read_overlay_values(config, shared=None) -> dict:
+    """读取 BetterGI 页面字段（鸭子类型，仅需 ``getattr``）。
 
-    覆盖 Task.OneDragonConfigName / OneDragon 段全部字段 /
-    Switch.Resource；值为 ``None``（配置项不存在）的键不纳入侧车。
+    覆盖 ``Task.OneDragonConfigName`` / ``OneDragon`` 任务字段 / ``Switch.Resource``；
+    值为 ``None``（配置项不存在）的键不纳入侧车。
+
+    ``shared`` 非空时，任务字段改从托管共享配置读取（``shared`` 来源账号），
+    ``Task.OneDragonConfigName`` 不再纳入（原生来源专用，共享下无意义）；
+    账号私有字段（``Switch.Resource``）恒从账号读取。
     """
 
     values: dict = {}
     for group, keys in _OVERLAY_KEY_GROUPS.items():
         for key in keys:
-            if (value := getattr(getattr(config, group), key)) is not None:
+            if key in _SHARED_KEYS and shared is not None:
+                continue
+            if group == "Task" and shared is not None:
+                continue
+            if (value := getattr(getattr(config, group), key, None)) is not None:
+                values[key] = value
+    if shared is not None:
+        for key in config_source.SHARED_TASK_FIELDS:
+            if (value := getattr(shared, key, None)) is not None:
                 values[key] = value
     return values
 
 
+def split_overlay(overlay: dict) -> tuple[dict[str, dict], dict[str, dict]]:
+    """把平铺侧车拆成 ``(共享字段载荷, 账号字段载荷)``，供恢复分别回填。
+
+    - 共享字段 → ``{"Shared": {...}}``（写托管级 ``script.Shared``）；
+    - 其余（``Switch.Resource`` / ``Task.OneDragonConfigName``）→ 账号 ``UserData``。
+
+    旧版备份可能同时含两类，拆分对旧数据同样适用。
+    """
+
+    shared: dict = {}
+    account: dict = {}
+    for key, value in overlay.items():
+        if key in _SHARED_KEYS:
+            shared[key] = value
+        else:
+            account.setdefault(_OVERLAY_KEY_GROUP.get(key, "OneDragon"), {})[key] = (
+                value
+            )
+    shared_payload = {"Shared": shared} if shared else {}
+    return shared_payload, account
+
+
 def group_overlay(overlay: dict) -> dict[str, dict]:
-    """把平铺的侧车字段按配置段分组（恢复回填 UserData 用）。
+    """把平铺的侧车字段按配置段分组（恢复回填 UserData 用，含共享键）。
 
     仅预览字段（配置来源）不回填：物化与否由当前模式决定，回填旧值会
     静默改变运行行为。
@@ -168,29 +207,43 @@ def overlay_sidecar_content(overlay: dict) -> str:
     return json.dumps(overlay, ensure_ascii=False, indent=2)
 
 
-def mas_user_dir(script_id: str, user_id: str) -> Path:
-    """per-user 根目录：``data/{script_id}/{user_id}``（OneDragon/ScriptGroup/GlobalDomain/GlobalStygian 的父级）。"""
+def mas_owner_dir(script_id: str, owner: str) -> Path:
+    """配置根目录：``data/{script_id}/{owner}``（shared=``Default``、independent=账号）。
 
-    return Path.cwd() / "data" / script_id / user_id
+    ``OneDragon/ScriptGroup/GlobalDomain/GlobalStygian`` 的父级，与
+    ``one_dragon.per_owner_*_path`` 同一套 owner 规则。
+    """
+
+    return Path.cwd() / "data" / script_id / owner
+
+
+def mas_user_dir(script_id: str, user_id: str) -> Path:
+    """``mas_owner_dir`` 的旧名转发（owner=该账号自身）。"""
+
+    return mas_owner_dir(script_id, user_id)
 
 
 def mas_backup_root(script_id: str, user_id: str) -> Path:
-    """MAS 池归档根：``data/{script_id}/BetterGIBackups/mas/{user_id}``（恒按账号）。"""
+    """MAS 池归档根：``data/{script_id}/BetterGIBackups/mas/{user_id}``（恒按账号）。
+
+    池按账号分桶、内容按 owner 归档：shared 来源账号的备份内容来自 ``Default``，
+    但归档仍挂在该账号名下，与账号页「配置恢复」一一对应。
+    """
 
     return Path.cwd() / "data" / script_id / "BetterGIBackups" / "mas" / user_id
 
 
-def _collect_mas_files(script_id: str, user_id: str) -> dict[str, Path]:
-    """收集 per-user 副本文件集（相对键保留子目录名，如 ``OneDragon/xxx.json``）。
+def _collect_mas_files(script_id: str, owner: str) -> dict[str, Path]:
+    """收集 owner 副本文件集（相对键保留子目录名，如 ``OneDragon/xxx.json``）。
 
-    仅收 per-user 配置副本子目录；UserData 字段与其它数据（切号脚本残留等）
+    仅收配置副本子目录；UserData 字段与其它数据（切号脚本残留等）
     不属于副本内容，不进备份。
     """
 
     files: dict[str, Path] = {}
-    user_root = mas_user_dir(script_id, user_id)
+    owner_root = mas_owner_dir(script_id, owner)
     for sub in _PER_USER_SUB_DIRS:
-        sub_dir = user_root / sub
+        sub_dir = owner_root / sub
         if not sub_dir.is_dir():
             continue
         for rel, path in _utils_config_archive.dir_files(sub_dir).items():
@@ -203,15 +256,21 @@ def archive_mas_backup(
     user_id: str,
     overlay: dict | None = None,
     force: bool = False,
+    *,
+    owner: str | None = None,
+    base: str | None = None,
 ) -> Path | None:
-    """归档 per-user 副本 + 页面字段侧车到账号池（指纹去重，无变化跳过）。
+    """归档 owner 副本 + 页面字段侧车到账号池（指纹去重，无变化跳过）。
 
     副本与侧车都参与指纹：只改页面字段、未动副本时同样新建归档。副本
     全部缺失（用户从未保存过配置组/秘境刷取且未运行过任务）时无可恢复
     内容，返回 ``None``。
+
+    ``base`` 非空时写入备份来源标注（``_mas_base``，恢复池 ``tri_state`` 的列表标签与
+    跨来源恢复判据）；运行前归档也必须标注，否则大部分备份没有来源信息。
     """
 
-    files = _collect_mas_files(script_id, user_id)
+    files = _collect_mas_files(script_id, owner or user_id)
     if overlay:
         files[OVERLAY_SIDECAR_NAME] = overlay_sidecar_content(overlay)
     if not files:
@@ -222,6 +281,8 @@ def archive_mas_backup(
     if dest is None:
         logger.info("MAS 配置无变化，跳过归档")
         return None
+    if base:
+        _utils_config_archive.write_backup_base(dest, base)
     logger.info(f"账号 {user_id} 的 MAS 配置已归档: {dest.name}")
     return dest
 
@@ -239,29 +300,34 @@ def get_mas_backup_dir(script_id: str, user_id: str, ts: str) -> Path | None:
 
 
 def restore_mas_backup(
-    script_id: str, user_id: str, ts: str, overlay: dict | None = None
+    script_id: str,
+    user_id: str,
+    ts: str,
+    overlay: dict | None = None,
+    *,
+    owner: str | None = None,
 ) -> dict | None:
-    """把账号池归档恢复到 per-user 副本（恢复前自动归档当前，误恢复可找回）。
+    """把账号池归档恢复到 owner 副本（恢复前自动归档当前，误恢复可找回）。
 
     恢复走基座 ``restore_files`` 的 replace 语义：受管副本子目录
     （OneDragon/ScriptGroup/GlobalDomain/GlobalStygian）整棵替换为备份时点内容，副本内
-    备份之外的残留一并清理，恢复结果与备份完全一致；per-user 根目录其余
+    备份之外的残留一并清理，恢复结果与备份完全一致；owner 根目录其余
     内容（切号脚本残留等）原样保留。侧车与模式标注不写回副本，侧车读回
-    供调用方回填 UserData 后即分离删除。
-    归档只含侧车（用户只有页面字段、尚未产生任何副本文件的首个
-    independent 来源账号）时
+    供调用方回填配置后即分离删除。
+    归档只含侧车（用户只有页面字段、尚未产生任何副本文件的首个账号）时
     无副本可写回，跳过文件恢复只回填侧车——此时强行调用会因受管键为空
     抛「备份内容为空」。
 
-    返回该备份的侧车（供调用方回填 UserData；旧版备份无侧车返回
-    ``None``），侧车文件随即从副本目录中分离删除，不留在 per-user 里。
+    返回该备份的侧车（供调用方回填配置；旧版备份无侧车返回 ``None``），
+    侧车文件随即从副本目录中分离删除，不留在 owner 目录里。
     """
 
+    owner = owner or user_id
     backup_dir = get_mas_backup_dir(script_id, user_id, ts)
     if backup_dir is None:
         raise ValueError(f"备份不存在: {ts}")
-    archive_mas_backup(script_id, user_id, overlay=overlay, force=True)
-    # 把归档内副本文件（按 OneDragon/… 相对键）写回 per-user 根目录
+    archive_mas_backup(script_id, user_id, overlay=overlay, force=True, owner=owner)
+    # 把归档内副本文件（按 OneDragon/… 相对键）写回 owner 根目录
     managed = [
         rel
         for rel in _utils_config_archive.dir_files(backup_dir)
@@ -269,15 +335,22 @@ def restore_mas_backup(
     ]
     if managed:
         _utils_config_archive.restore_files(
-            backup_dir, mas_user_dir(script_id, user_id), rel_keys=managed
+            backup_dir, mas_owner_dir(script_id, owner), rel_keys=managed
         )
     restored_overlay = read_overlay_sidecar(backup_dir)
-    logger.info(f"账号 {user_id} 的 MAS 配置已恢复备份 {ts}")
+    logger.info(f"账号 {user_id} 的 MAS 配置已恢复备份 {ts}（owner={owner}）")
     return restored_overlay
 
 
-def archive_mas_runtime_backup(script_id: str, user_id: str, overlay: dict) -> None:
-    """运行物化前归档 per-user 副本 + 页面字段到账号池。
+def archive_mas_runtime_backup(
+    script_id: str,
+    user_id: str,
+    overlay: dict,
+    *,
+    owner: str | None = None,
+    base: str | None = None,
+) -> None:
+    """运行物化前归档 owner 副本 + 页面字段到账号池。
 
     运行会把字段物化进副本与 BGI 槽位、覆盖副本内容，物化前存底；指纹
     去重，失败只记日志，绝不中止随后的运行或会话（归档是现场保护，不是
@@ -285,7 +358,7 @@ def archive_mas_runtime_backup(script_id: str, user_id: str, overlay: dict) -> N
     """
 
     try:
-        archive_mas_backup(script_id, user_id, overlay=overlay)
+        archive_mas_backup(script_id, user_id, overlay=overlay, owner=owner, base=base)
     except Exception:
         logger.opt(exception=True).warning(
             "BetterGI 运行前 MAS 配置归档失败，已跳过（不阻断任务）"
@@ -513,13 +586,29 @@ def build_overlay_preview(overlay: dict) -> dict:
 
 
 def build_mas_preview(backup_dir: Path, overlay: dict | None) -> dict:
-    """mas 池预览载荷：字段分区 + 副本文件摘要（相对键 + 大小）。
+    """mas 池预览载荷：来源作用范围 + 字段分区 + 副本文件摘要（相对键 + 大小）。
 
+    「作用范围」来自备份来源标注（``_mas_base``）：共享备份恢复会作用到托管共享配置
+    （影响所有 shared 账号），独立备份只作用于该账号——恢复前必须让用户看清这点。
     副本摘要排除备份元数据（``_mas_base`` / ``_mas_overlay.json``）——
     前者由基座列表标签消费，后者已在本预览的字段分区里展示。
     """
 
     sections = build_overlay_preview(overlay or {})["sections"]
+    base = _utils_config_archive.read_backup_base(backup_dir)
+    if base:
+        scope = {
+            config_source.BASE_SHARED: "托管共享配置（影响所有使用共享配置的账号）",
+            config_source.BASE_INDEPENDENT: "账号独立配置（仅影响该账号）",
+        }.get(base, "BetterGI 原生配置")
+        sections.insert(
+            0,
+            {
+                "name": "scope",
+                "label": "作用范围",
+                "rows": [{"key": "配置来源", "value": scope}],
+            },
+        )
     files = {
         rel: path.stat().st_size
         for rel, path in _utils_config_archive.dir_files(backup_dir).items()

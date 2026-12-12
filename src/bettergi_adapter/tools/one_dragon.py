@@ -583,6 +583,18 @@ def _validate_user_id(user_id: str) -> str:
     return value
 
 
+def _validate_owner(owner: str) -> str:
+    """校验配置存储 owner：托管共享名 ``Default`` 或合法账号 UUID。
+
+    owner 只决定副本目录与备份归档位置（见 ``tools.config_source``），
+    物化组名/日志仍用真实账号 ID；其它值一律拒绝（防目录穿越）。
+    """
+    value = str(owner or "").strip()
+    if value == "Default":
+        return value
+    return _validate_user_id(value)
+
+
 def _validate_file_stem(name: str) -> str:
     """校验配置名可安全作为文件名主干：不含路径分隔符/盘符/``..``。
 
@@ -595,46 +607,56 @@ def _validate_file_stem(name: str) -> str:
     return value
 
 
-def per_user_script_group_path(script_id: str, user_id: str, name: str) -> Path:
-    """某账号的配置组 json 副本路径 ``data/{script_id}/{user_id}/ScriptGroup/{name}.json``。
+def per_owner_script_group_path(script_id: str, owner: str, name: str) -> Path:
+    """某 owner 的配置组 json 副本路径 ``data/{script_id}/{owner}/ScriptGroup/{name}.json``。
 
-    BetterGI 的配置组（``User/ScriptGroup/*.json``）是 BGI 全局共享文件；在「独立
-    配置」语义下，MAS 把该账号对配置组的编辑（项目顺序 / 各项目 jsScriptSettingsObject）
-    落在 per-user 副本，BGI 同名实配全程零接触（种子：per-user 副本 → BGI 实配）。
+    BetterGI 的配置组（``User/ScriptGroup/*.json``）是 BGI 全局共享文件；在 MAS 配置
+    语义下，MAS 把该 owner（共享=``Default``、独立=账号）对配置组的编辑（项目顺序 /
+    各项目 jsScriptSettingsObject）落在 owner 副本，BGI 同名实配全程零接触
+    （种子：owner 副本 → BGI 实配）。
     """
     return (
         Path.cwd()
         / "data"
         / _validate_script_id(script_id)
-        / _validate_user_id(user_id)
+        / _validate_owner(owner)
         / "ScriptGroup"
         / f"{_validate_file_stem(resolve_script_group_name(name))}.json"
     )
 
 
+def per_user_script_group_path(script_id: str, user_id: str, name: str) -> Path:
+    """``per_owner_script_group_path`` 的旧名转发（等价于 owner=该账号自身）。"""
+    return per_owner_script_group_path(script_id, user_id, name)
+
+
 def _safe_write_per_user_copy(
     script_id: str, user_id: str, name: str, copy: dict[str, Any]
 ) -> None:
-    """把物化副本写入 per-user 目录；名字非法（含路径分隔符的路线名等）时静默跳过。
+    """把物化副本写入 owner 目录；名字非法（含路径分隔符的路线名等）时静默跳过。
 
     路线/脚本名等合法可作 BGI 一条龙引用、却不可作 ScriptGroup 文件名的项，本就无需
-    per-user 副本（BGI 已有源文件，运行时直接经 MAS 物化组引用），故解析失败不抛错。
+    owner 副本（BGI 已有源文件，运行时直接经 MAS 物化组引用），故解析失败不抛错。
     """
     try:
-        write_file(per_user_script_group_path(script_id, user_id, name), copy)
+        write_file(per_owner_script_group_path(script_id, user_id, name), copy)
     except ValueError:
         pass
 
 
-def _read_per_user_copy(script_id: str, user_id: str, name: str) -> Any:
-    """读取 per-user 配置组副本；没有副本时返回 ``None``（不抛「配置组名非法」）。
+def _read_per_user_copy(
+    script_id: str, user_id: str, name: str, owner: str | None = None
+) -> Any:
+    """读取 owner 配置组副本；没有副本时返回 ``None``（不抛「配置组名非法」）。
 
     名字按 ``per_user_copy_name`` 归一：路径类引用（路线名等）读的是**别名**副本——右栏
     保存「路径」项落在别名上，运行时据此拿到用户编辑过的组，否则会退回单项目合成、
     用户在右栏加的脚本等于白加。
     """
     try:
-        path = per_user_script_group_path(script_id, user_id, per_user_copy_name(name))
+        path = per_owner_script_group_path(
+            script_id, owner or user_id, per_user_copy_name(name)
+        )
     except ValueError:
         return None
     if not path.is_file():
@@ -642,15 +664,17 @@ def _read_per_user_copy(script_id: str, user_id: str, name: str) -> Any:
     return read_file(path)
 
 
-def list_user_script_group_names(script_id: str, user_id: str) -> list[str]:
-    """列出某账号 per-user ScriptGroup 副本的文件名（不含 ``.json``）。
+def list_user_script_group_names(
+    script_id: str, user_id: str, *, owner: str | None = None
+) -> list[str]:
+    """列出某 owner ScriptGroup 副本的文件名（不含 ``.json``）。
 
     副本是 MAS 在「独立配置」语义下保存的用户编辑内容，与 BGI 实配目录
     （``User/ScriptGroup/*.json``）相对独立；前端把两者并集视为「该账号可编辑的
     配置组」，据此把复制自 JS/路径等来源的自建副本识别为 scriptgroup 行。
     """
     names: list[str] = []
-    sg_dir = per_user_script_group_path(script_id, user_id, "_").parent
+    sg_dir = per_owner_script_group_path(script_id, owner or user_id, "_").parent
     if sg_dir.is_dir():
         for p in sorted(sg_dir.glob("*.json"), key=lambda p: p.stem):
             name = p.stem.strip()
@@ -687,9 +711,9 @@ def _instance_base_name(name: str) -> str:
 
 
 def read_user_script_group(
-    root: Path, script_id: str, user_id: str, name: str
+    root: Path, script_id: str, user_id: str, name: str, *, owner: str | None = None
 ) -> dict[str, Any]:
-    """读取某账号的配置组 json（per-user 副本 → BGI 实配的种子顺序）。
+    """读取某 owner 的配置组 json（owner 副本 → BGI 实配的种子顺序）。
 
     供右栏「配置组项目编辑」渲染与编辑：副本缺失/未生成时回退 BGI 实配，
     保证展示的是用户当前可编辑的内容（首次编辑时即以实配为底稿）。
@@ -699,6 +723,7 @@ def read_user_script_group(
     这样右栏能直接看到录制项目，且运行时 ``materialize_user_script_groups`` 亦据此物化，
     不依赖队列落库路径是否触发过 ``ensure_keymouse_groups``。
     """
+    owner = owner or user_id
     # 名字含路径分隔符的引用（如 AutoPathing 路线名）：在 BGI 里合法、可作一条龙引用，
     # 但不是 ScriptGroup 文件名。此处**不得**抛「配置组名非法」——右栏为「路径」步骤取详情
     # 会命中，抛错会直接把 ValueError 弹给用户（2026-09-16 实机）。
@@ -707,10 +732,10 @@ def read_user_script_group(
     if is_switch_group(name):
         return {}
     if not is_file_safe_script_group_name(name):
-        alias_copy = _read_per_user_copy(script_id, user_id, name)
+        alias_copy = _read_per_user_copy(script_id, owner, name)
         return alias_copy if isinstance(alias_copy, dict) else {}
     name = resolve_script_group_name(name)
-    copy = read_file(per_user_script_group_path(script_id, user_id, name))
+    copy = read_file(per_owner_script_group_path(script_id, owner, name))
     if isinstance(copy, dict) and copy:
         return copy
     existing = read_script_group(root, name)
@@ -719,27 +744,33 @@ def read_user_script_group(
     rec = _keymouse_file_for(root, name)
     if rec:
         group = _make_keymouse_script_group(name, rec)
-        write_file(per_user_script_group_path(script_id, user_id, name), group)
+        write_file(per_owner_script_group_path(script_id, owner, name), group)
         return group
     # 多实例回退：实例名（组名-{uid}）既无专属副本、BGI 也无同名实配 → 继承基名内容。
     # 非首实例据此正常展示设置；只有用户在右栏保存后才生成实例专属副本（设置独立）。
     base = _instance_base_name(name)
     if base and base != name:
-        return read_user_script_group(root, script_id, user_id, base)
+        return read_user_script_group(root, script_id, owner, base, owner=owner)
     return existing
 
 
 def write_user_script_group(
-    root: Path, script_id: str, user_id: str, name: str, config: dict[str, Any]
+    root: Path,
+    script_id: str,
+    user_id: str,
+    name: str,
+    config: dict[str, Any],
+    *,
+    owner: str | None = None,
 ) -> Path | None:
-    """把用户编辑后的配置组 json 写回 per-user 副本（不触碰 BGI 同名实配）。
+    """把用户编辑后的配置组 json 写回 owner 副本（不触碰 BGI 同名实配）。
 
     ``config`` 传入的是完整配置组 json（含 projects 数组顺序与每项的
     jsScriptSettingsObject）；写前同步 ``name`` 字段。缺目录自动补建。
 
     ``name`` 含路径分隔符（「路径」类引用）时按 ``per_user_copy_name`` 的确定性别名落盘
     （右栏「添加脚本」把路径项升级成多项目配置组后需要这个载体）；副本只写在
-    ``data/{script}/{user}/ScriptGroup/``，BGI 的 ``User/ScriptGroup`` 零接触。
+    ``data/{script}/{owner}/ScriptGroup/``，BGI 的 ``User/ScriptGroup`` 零接触。
     名为空返回 ``None``（无可写内容），也不把「配置组名非法」弹给用户。
     """
     if is_switch_group(name):
@@ -749,7 +780,7 @@ def write_user_script_group(
     name = per_user_copy_name(name)
     config = dict(config or {})
     config["name"] = name
-    out_path = per_user_script_group_path(script_id, user_id, name)
+    out_path = per_owner_script_group_path(script_id, owner or user_id, name)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     write_file(out_path, config)
     return out_path
@@ -1115,15 +1146,20 @@ def list_custom_groups(root: Path, config_name: str) -> list[dict[str, Any]]:
 
 
 def list_user_custom_groups(
-    root: Path, script_id: str, user_id: str, config_name: str
+    root: Path,
+    script_id: str,
+    user_id: str,
+    config_name: str,
+    *,
+    owner: str | None = None,
 ) -> list[dict[str, Any]]:
-    """列出某账号 per-user 一条龙副本里的自定义配置组（独立模式权威源）。
+    """列出某 owner 一条龙副本里的自定义配置组（MAS 配置权威源）。
 
     读取源与 ``read_user_one_dragon_settings`` 一致（副本 → 内置模板），
     保证表格展示的是将写入槽位的组（含自定义组开关状态）。
     """
     return _custom_groups_from_config(
-        _seed_user_one_dragon_config(root, script_id, user_id, config_name)
+        _seed_user_one_dragon_config(root, script_id, user_id, config_name, owner=owner)
     )
 
 
@@ -1177,16 +1213,24 @@ def _minimal_config() -> dict[str, Any]:
     }
 
 
-def per_user_one_dragon_path(script_id: str, user_id: str, config_name: str) -> Path:
-    """某账号的一条龙配置副本路径 ``data/{script_id}/{user_id}/OneDragon/{name}.json``。"""
+def per_owner_one_dragon_path(script_id: str, owner: str, config_name: str) -> Path:
+    """某 owner 的一条龙配置副本路径 ``data/{script_id}/{owner}/OneDragon/{name}.json``。
+
+    ``owner`` 为账号 UUID（独立配置）或 ``Default``（托管共享配置）。
+    """
     return (
         Path.cwd()
         / "data"
         / _validate_script_id(script_id)
-        / _validate_user_id(user_id)
+        / _validate_owner(owner)
         / "OneDragon"
         / f"{_validate_file_stem(resolve_config_name(config_name))}.json"
     )
+
+
+def per_user_one_dragon_path(script_id: str, user_id: str, config_name: str) -> Path:
+    """``per_owner_one_dragon_path`` 的旧名转发（owner=该账号自身）。"""
+    return per_owner_one_dragon_path(script_id, user_id, config_name)
 
 
 def _mas_user_short_id(user_id: str) -> str:
@@ -1490,17 +1534,23 @@ def _make_pathing_group(name: str) -> dict[str, Any]:
 
 
 def ensure_keymouse_groups(
-    root: Path, script_id: str, user_id: str, names: list[str]
+    root: Path,
+    script_id: str,
+    user_id: str,
+    names: list[str],
+    *,
+    owner: str | None = None,
 ) -> None:
-    """为队列中引用的录制（KeyMouse）名生成 per-user 配置组副本（含单 KeyMouse 项目）。
+    """为队列中引用的录制（KeyMouse）名生成 owner 配置组副本（含单 KeyMouse 项目）。
 
-    供队列保存与运行时物化前调用；幂等（per-user 副本已存在则跳过）。副本存在后：
+    供队列保存与运行时物化前调用；幂等（owner 副本已存在则跳过）。副本存在后：
     - 右栏「配置组项目编辑」能读到该录制项目（提前呈现内容，无需等到运行时）；
     - ``materialize_user_script_groups`` 能据此物化到 BGI 一条龙并改写引用，使录制真正执行。
 
     录制在 BetterGI 一条龙里只能作为配置组的 ``type=KeyMouse`` project 执行（不能像 JS 脚本
     那样被一条龙直接引用）；用户导出的「录制测试.json」即包含 ``type=KeyMouse`` 的 project。
     """
+    owner = owner or user_id
     for name in names:
         if not isinstance(name, str) or not name:
             continue
@@ -1510,7 +1560,7 @@ def ensure_keymouse_groups(
         # 合法、可作一条龙引用，但不可作 ScriptGroup 文件名/per-user 副本名，且必非录制引用，
         # 故解析失败（ValueError）直接跳过，不抛「配置组名非法」。
         try:
-            copy_path = per_user_script_group_path(script_id, user_id, name)
+            copy_path = per_owner_script_group_path(script_id, owner, name)
         except ValueError:
             continue
         if copy_path.is_file():
@@ -1522,22 +1572,29 @@ def ensure_keymouse_groups(
 
 
 def resolve_custom_group(
-    root: Path, script_id: str, user_id: str, name: str, base: str
+    root: Path,
+    script_id: str,
+    user_id: str,
+    name: str,
+    base: str,
+    *,
+    owner: str | None = None,
 ) -> dict[str, Any]:
     """把一个自定义项解析成一份「可执行的完整配置组」dict（含 ``config`` 与 ``projects``）。
 
     解析顺序（与执行层「段」与逐项物化共用，避免两处漂移）：
-    1) 该实例自己的 per-user 副本 → 2) 基名副本 → 3) 录制（KeyMouse）自动生成
+    1) 该实例自己的 owner 副本 → 2) 基名副本 → 3) 录制（KeyMouse）自动生成
     → 4) 脚本（JsScript）→ 5) 路径（AutoPathing）→ 6) BGI 现有配置组。
 
     解析不到（无副本且 BGI 目录也无同名资产）返回空 ``{}``，由调用方决定回退基名或跳过。
-    3)~5) 会顺手把生成的单项目配置组写入 per-user 副本（与旧物化行为一致：右栏能提前看到内容）。
+    3)~5) 会顺手把生成的单项目配置组写入 owner 副本（与旧物化行为一致：右栏能提前看到内容）。
     """
+    owner = owner or user_id
     if not _valid_group_reference(name, base):
         raise ValueError("无效的配置组资源引用")
-    copy = _read_per_user_copy(script_id, user_id, name)
+    copy = _read_per_user_copy(script_id, owner, name)
     if not (isinstance(copy, dict) and copy) and base != name:
-        copy = _read_per_user_copy(script_id, user_id, base)
+        copy = _read_per_user_copy(script_id, owner, base)
     if isinstance(copy, dict) and copy:
         return copy
 
@@ -1545,21 +1602,21 @@ def resolve_custom_group(
     rec = _keymouse_file_for(root, base)
     if rec:
         copy = _make_keymouse_script_group(name, rec)
-        _safe_write_per_user_copy(script_id, user_id, name, copy)
+        _safe_write_per_user_copy(script_id, owner, name, copy)
         return copy
 
     # 脚本（JS）：引用 JsScript 下的脚本文件夹 → 单 Javascript 项目配置组
     js = _js_script_file_for(root, base)
     if js:
         copy = _make_js_script_group(js)
-        _safe_write_per_user_copy(script_id, user_id, name, copy)
+        _safe_write_per_user_copy(script_id, owner, name, copy)
         return copy
 
     # 路径（地图追踪）：引用 AutoPathing 下的路径文件 → 单 Pathing 项目配置组
     pt = _pathing_file_for(root, base)
     if pt:
         copy = _make_pathing_group(pt)
-        _safe_write_per_user_copy(script_id, user_id, name, copy)
+        _safe_write_per_user_copy(script_id, owner, name, copy)
         return copy
 
     # 引用 BGI 已有配置组：以 BGI 实配为底稿（BGI 只认基名，故按 base 读取）
@@ -1573,17 +1630,19 @@ def materialize_user_script_groups(
     user_id: str,
     config: dict[str, Any],
     instance_base: dict[str, str] | None = None,
+    *,
+    owner: str | None = None,
 ) -> list[Path]:
-    """把独立配置的自定义配置组物化到 BGI User/ScriptGroup（统一编号，彻底去耦合）。
+    """把 MAS 自定义配置组物化到 BGI User/ScriptGroup（统一编号，彻底去耦合）。
 
     四类自定义项（配置组 scriptgroup / 录制 keymouse / 脚本 js / 路径 pathing）一律物化，
     与「是否引用 BGI 已有组」无关。物化文件统一命名为 ``MAS-{短id}-自定义配置组{N}.json``（N 为
     队列顺序的 1-based 编号，按 ``TaskDefinitions`` 中首次出现的唯一自定义项递增），并把
     ``config`` 的 ``TaskDefinitions`` 引用同步改写为该编号名。前名（用户显示名 ``原名``）
-    只留在 per-user 副本 ``data/{script}/{user}/ScriptGroup/{原名}.json``，后名（BGI 内部）
+    只留在 owner 副本 ``data/{script}/{owner}/ScriptGroup/{原名}.json``，后名（BGI 内部）
     完全不暴露原名 → 前端显示名与 BGI 配置组名自由松绑。
 
-    - 配置组：存在 per-user ScriptGroup 副本 → 直接物化该副本。
+    - 配置组：存在 owner ScriptGroup 副本 → 直接物化该副本。
     - 录制 / 脚本 / 路径：无 MAS 副本时按 BGI 目录（KeyMouseScript / JsScript / AutoPathing）
       自动生成「单项目」配置组副本并物化（录制只能作为配置组 project；js/路径经 --startGroups
       直连执行层跑，不再依赖一条龙裸名解析分支）。
@@ -1612,7 +1671,7 @@ def materialize_user_script_groups(
         base = instance_base.get(name) or name
         # 解析（副本 → 录制/脚本/路径合成 → BGI 实配）统一由 resolve_custom_group 承担，
         # 与执行层「切段」共用同一套顺序，避免两处漂移。
-        copy = resolve_custom_group(root, script_id, user_id, name, base)
+        copy = resolve_custom_group(root, script_id, user_id, name, base, owner=owner)
         if not copy:
             # 无法解析：回退基名交 BGI 自解析（实例名对 BGI 无意义）
             if base != name:
@@ -1819,26 +1878,29 @@ def write_user_one_dragon(
     exclude_task_names: list[str] | None = None,
     boss_reward_recognition: bool | None = None,
     materialize_custom_groups: bool = True,
+    *,
+    owner: str | None = None,
 ) -> tuple[list[Path], list[dict[str, Any]]]:
-    """把组开关与队伍/策略设置应用到一条龙配置，写入 BGI 运行时槽位并缓存 per-user 副本。
+    """把组开关与队伍/策略设置应用到一条龙配置，写入 BGI 运行时槽位并缓存 owner 副本。
 
     ⚠️ 前提：同一脚本同一时刻至多一个 BetterGI 任务在运行（调度与使用方式保证）；
     槽位/owner/backup/前缀物化组/全局 config.json 叶子快照均按脚本维度共享，
     若未来允许同托管并发任务，需先按任务维度隔离（见 ``_slot_owner_path``）。
 
-    仅「独立配置」模式（``IfUseMasConfig=True``）调用；配置名固定为
-    「MAS独立配置」：
-    - per-user 副本固定 ``data/{script}/{user}/OneDragon/MAS独立配置.json``；
-    - 种子优先级：per-user 副本 → 内置模板（**不回退 BGI 实配**，BGI 同名实配零接触，
+    仅 MAS 配置来源（shared / independent）调用；配置名固定为「MAS独立配置」：
+    - owner 副本固定 ``data/{script}/{owner}/OneDragon/MAS独立配置.json``
+      （shared=``Default``，independent=账号 UUID）；
+    - 种子优先级：owner 副本 → 内置模板（**不回退 BGI 实配**，BGI 同名实配零接触，
       首次启用按纯内置模板开始，历史副本不再生效但保留在磁盘）；
     - 物化结果写入 MAS 专属槽位 ``{RootPath}/User/OneDragon/MAS独立配置.json``（据此启动，
       运行后由 ``remove_one_dragon_slot`` 删除）；
-    - 入列的自定义配置组（含禁用，凡在 per-user ScriptGroup 副本中有定义的组）一并
-      统一物化为 BGI ``User/ScriptGroup`` 下的 ``MAS-{短id}-自定义配置组{N}``（N=队列顺序编号），
-      并同步改写槽位 ``TaskDefinitions`` 引用；原名只保留在 per-user 副本，BGI 内部名不暴露原名。
+    - 入列的自定义配置组（含禁用，凡在 owner ScriptGroup 副本中有定义的组）一并
+      统一物化为 BGI ``User/ScriptGroup`` 下的 ``MAS-{账号短id}-自定义配置组{N}``（N=队列顺序编号，
+      前缀恒按**账号**而非 owner，保证多共享账号各自的残留可独立清理），
+      并同步改写槽位 ``TaskDefinitions`` 引用；原名只保留在 owner 副本，BGI 内部名不暴露原名。
 
     非组字段（领取奖励队伍/战斗队伍/战斗策略）作为**运行时覆盖层**：仅在非空时写入
-    BGI 槽位（留空则保持 BetterGI 现有设置），**只物化到槽位、不回写 per-user 副本**
+    BGI 槽位（留空则保持 BetterGI 现有设置），**只物化到槽位、不回写 owner 副本**
     ——否则曾填写过的值会沉淀在副本中，之后清空（留空）仍被当作旧值继续执行，无法
     回退到 BetterGI 现有设置。其中「战斗队伍/战斗策略」会落到秘境 ``PartyName`` 与
     首领讨伐的 ``AutoBossTeamName`` / ``AutoBossStrategyName``（秘境策略仍走全局
@@ -1851,8 +1913,9 @@ def write_user_one_dragon(
     Returns:
         待清理的物化配置组路径，以及已解析每项启停状态的执行队列。
     """
+    owner = owner or user_id
     config_name = _MAS_ONE_DRAGON_SLOT_NAME
-    user_path = per_user_one_dragon_path(script_id, user_id, config_name)
+    user_path = per_owner_one_dragon_path(script_id, owner, config_name)
 
     config = read_file(user_path)
     if not config or not isinstance(config, dict):
@@ -1911,7 +1974,7 @@ def write_user_one_dragon(
             if auto_boss_strategy_name:
                 _wd["default"]["strategy"] = auto_boss_strategy_name
 
-    # 录制（KeyMouse）引用：确保 per-user 配置组副本存在（含单 KeyMouse 项目），
+    # 录制（KeyMouse）引用：确保 owner 配置组副本存在（含单 KeyMouse 项目），
     # 使 materialize 能物化、运行时真的执行录制（录制在 BGI 一条龙里只能作为配置组 project）。
     ensure_keymouse_groups(
         root,
@@ -1922,6 +1985,7 @@ def write_user_one_dragon(
             for n in (slot_config.get("TaskDefinitions") or {}).values()
             if isinstance(n, str)
         ],
+        owner=owner,
     )
 
     # 多实例：实例名（组名-{行uid}）→ 基名 的映射，供物化回退到基名副本/实配，
@@ -1939,7 +2003,7 @@ def write_user_one_dragon(
     materialized: list[Path] = []
     if materialize_custom_groups:
         materialized = materialize_user_script_groups(
-            root, script_id, user_id, slot_config, _instance_base
+            root, script_id, user_id, slot_config, _instance_base, owner=owner
         )
 
     slot_path = one_dragon_slot_path(root)
@@ -2406,44 +2470,53 @@ def write_global_domain_settings(root: Path, settings: dict[str, Any]) -> None:
             write_file(_global_config_path(root), config)
 
 
-def per_user_global_domain_path(script_id: str, user_id: str) -> Path:
-    """某账号的秘境刷取配置副本路径 ``data/{script_id}/{user_id}/GlobalDomain/settings.json``。
+def per_owner_global_domain_path(script_id: str, owner: str) -> Path:
+    """某 owner 的秘境刷取配置副本路径 ``data/{script_id}/{owner}/GlobalDomain/settings.json``。
 
     BGI 的秘境刷取段（``autoDomainConfig`` / ``autoArtifactSalvageConfig``）存在于全局
-    ``config.json``，同一 BetterGI 安装内共享；在「独立配置」语义下，MAS 把该账号编辑的
-    白名单值落在 per-user 副本，运行时才物化到 BGI 全局 config.json（运行结束还原），
-    使不同账号的秘境刷取设置互不覆盖。
+    ``config.json``，同一 BetterGI 安装内共享；在 MAS 配置语义下，MAS 把该 owner
+    （共享=``Default``、独立=账号）编辑的白名单值落在 owner 副本，运行时才物化到 BGI
+    全局 config.json（运行结束还原）。
     """
     return (
         Path.cwd()
         / "data"
         / _validate_script_id(script_id)
-        / _validate_user_id(user_id)
+        / _validate_owner(owner)
         / "GlobalDomain"
         / "settings.json"
     )
 
 
-def read_user_global_domain_settings(
-    root: Path, script_id: str, user_id: str
-) -> dict[str, Any]:
-    """读取某账号的秘境刷取配置（per-user 副本为权威源，缺失键兜底 BGI 全局/默认）。
+def per_user_global_domain_path(script_id: str, user_id: str) -> Path:
+    """``per_owner_global_domain_path`` 的旧名转发（owner=该账号自身）。"""
+    return per_owner_global_domain_path(script_id, user_id)
 
-    以 BGI 全局实配（含默认值兜底）为底稿，再用该账号副本覆盖其上：副本缺失/为空时
+
+def read_user_global_domain_settings(
+    root: Path, script_id: str, user_id: str, *, owner: str | None = None
+) -> dict[str, Any]:
+    """读取某 owner 的秘境刷取配置（owner 副本为权威源，缺失键兜底 BGI 全局/默认）。
+
+    以 BGI 全局实配（含默认值兜底）为底稿，再用该 owner 副本覆盖其上：副本缺失/为空时
     结果即 BGI 现状（首次展示反映实配）；副本键值优先（用户保存后的隔离值），新增白名单
     键在未保存前仍回退全局，避免旧副本缺键导致前端 undefined。
     """
     base = read_global_domain_settings(root)
-    copy = read_file(per_user_global_domain_path(script_id, user_id))
+    copy = read_file(per_owner_global_domain_path(script_id, owner or user_id))
     if isinstance(copy, dict) and copy:
         base.update({k: v for k, v in copy.items() if k in _GLOBAL_DOMAIN_LEAF_SEGMENT})
     return base
 
 
 def write_user_global_domain_settings(
-    script_id: str, user_id: str, settings: dict[str, Any]
+    script_id: str,
+    user_id: str,
+    settings: dict[str, Any],
+    *,
+    owner: str | None = None,
 ) -> Path:
-    """把右栏秘境刷取配置写回 per-user 副本（不触碰 BGI 全局 config.json）。
+    """把右栏秘境刷取配置写回 owner 副本（不触碰 BGI 全局 config.json）。
 
     只保留白名单扁平键；运行时 ``apply_user_global_domain_settings`` 负责物化到 BGI。
     """
@@ -2451,20 +2524,22 @@ def write_user_global_domain_settings(
     for key, value in (settings or {}).items():
         if key in _GLOBAL_DOMAIN_LEAF_SEGMENT:
             out[key] = value
-    out_path = per_user_global_domain_path(script_id, user_id)
+    out_path = per_owner_global_domain_path(script_id, owner or user_id)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     write_file(out_path, out)
     return out_path
 
 
-def apply_user_global_domain_settings(root: Path, script_id: str, user_id: str) -> bool:
-    """把某账号 per-user 副本的秘境刷取配置物化到 BGI 全局 config.json。
+def apply_user_global_domain_settings(
+    root: Path, script_id: str, user_id: str, *, owner: str | None = None
+) -> bool:
+    """把某 owner 副本的秘境刷取配置物化到 BGI 全局 config.json。
 
     仅在副本存在且非空时写入；写入前调用方应已快照（``snapshot_global_battle_config``
     现在覆盖 domain 白名单叶子），运行结束后由 ``restore_global_battle_config`` 还原。
     返回是否实际触写了 BGI config.json。
     """
-    copy = read_file(per_user_global_domain_path(script_id, user_id))
+    copy = read_file(per_owner_global_domain_path(script_id, owner or user_id))
     if not (isinstance(copy, dict) and copy):
         return False
     write_global_domain_settings(root, copy)
@@ -2578,34 +2653,39 @@ def write_global_stygian_settings(root: Path, settings: dict[str, Any]) -> None:
             write_file(_global_config_path(root), config)
 
 
-def per_user_global_stygian_path(script_id: str, user_id: str) -> Path:
-    """某账号的幽境危战配置副本路径 ``data/{script_id}/{user_id}/GlobalStygian/settings.json``。
+def per_owner_global_stygian_path(script_id: str, owner: str) -> Path:
+    """某 owner 的幽境危战配置副本路径 ``data/{script_id}/{owner}/GlobalStygian/settings.json``。
 
-    语义同 ``per_user_global_domain_path``：BGI 的幽境段存于同一 BetterGI 安装的全局 config.json，
-    「独立配置」下 MAS 把该账号编辑的白名单值落在 per-user 副本，运行时才物化到 BGI
-    （运行结束还原），使不同账号的幽境设置互不覆盖。
+    语义同 ``per_owner_global_domain_path``：BGI 的幽境段存于同一 BetterGI 安装的全局
+    config.json，MAS 把该 owner（共享=``Default``、独立=账号）编辑的白名单值落在 owner
+    副本，运行时才物化到 BGI（运行结束还原）。
     """
     return (
         Path.cwd()
         / "data"
         / _validate_script_id(script_id)
-        / _validate_user_id(user_id)
+        / _validate_owner(owner)
         / "GlobalStygian"
         / "settings.json"
     )
 
 
+def per_user_global_stygian_path(script_id: str, user_id: str) -> Path:
+    """``per_owner_global_stygian_path`` 的旧名转发（owner=该账号自身）。"""
+    return per_owner_global_stygian_path(script_id, user_id)
+
+
 def read_user_global_stygian_settings(
-    root: Path, script_id: str, user_id: str
+    root: Path, script_id: str, user_id: str, *, owner: str | None = None
 ) -> dict[str, Any]:
-    """读取某账号的幽境危战设置（per-user 副本为权威源）。
+    """读取某 owner 的幽境危战设置（owner 副本为权威源）。
 
     副本缺失/为空时返回固定标准默认（``_default_stygian_settings``），**不回退 BGI
     config.json 现状**——现状可能被其他账号/历史运行污染（如 fightTeamName 残留脏值），
     新账号右栏必须始终呈现标准空白状态；用户首次保存后副本即固化其视图值。
     """
     out = _default_stygian_settings()
-    copy = read_file(per_user_global_stygian_path(script_id, user_id))
+    copy = read_file(per_owner_global_stygian_path(script_id, owner or user_id))
     if isinstance(copy, dict) and copy:
         for key in _GLOBAL_STYGIAN_SETTING_KEYS:
             if key in copy:
@@ -2614,9 +2694,13 @@ def read_user_global_stygian_settings(
 
 
 def write_user_global_stygian_settings(
-    script_id: str, user_id: str, settings: dict[str, Any]
+    script_id: str,
+    user_id: str,
+    settings: dict[str, Any],
+    *,
+    owner: str | None = None,
 ) -> Path:
-    """把右栏幽境危战设置写回 per-user 副本（不触碰 BGI 全局 config.json）。
+    """把右栏幽境危战设置写回 owner 副本（不触碰 BGI 全局 config.json）。
 
     只保留白名单扁平键；运行时 ``apply_user_global_stygian_settings`` 负责物化到 BGI。
     """
@@ -2624,22 +2708,22 @@ def write_user_global_stygian_settings(
     for key, value in (settings or {}).items():
         if key in _GLOBAL_STYGIAN_SETTING_KEYS:
             out[key] = value
-    out_path = per_user_global_stygian_path(script_id, user_id)
+    out_path = per_owner_global_stygian_path(script_id, owner or user_id)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     write_file(out_path, out)
     return out_path
 
 
 def apply_user_global_stygian_settings(
-    root: Path, script_id: str, user_id: str
+    root: Path, script_id: str, user_id: str, *, owner: str | None = None
 ) -> bool:
-    """把某账号 per-user 副本的幽境危战设置物化到 BGI 全局 config.json。
+    """把某 owner 副本的幽境危战设置物化到 BGI 全局 config.json。
 
     仅在副本存在且非空时写入；写入前调用方应已快照（``snapshot_global_battle_config``
     现在覆盖幽境白名单叶子），运行结束后由 ``restore_global_battle_config`` 还原。
     返回是否实际触写了 BGI config.json。
     """
-    copy = read_file(per_user_global_stygian_path(script_id, user_id))
+    copy = read_file(per_owner_global_stygian_path(script_id, owner or user_id))
     if not (isinstance(copy, dict) and copy):
         return False
     write_global_stygian_settings(root, copy)
@@ -2660,6 +2744,7 @@ _ONE_DRAGON_SETTING_KEYS: tuple[str, ...] = (
     "AutoBossTeamName",
     "AutoBossSpecifyRunCount",
     "AutoBossRunCount",
+    "AutoBossTotalRunCountLimit",
     "AutoBossUseTransientResin",
     "AutoBossUseFragileResin",
     "AutoBossReviveRetryCount",
@@ -2750,16 +2835,20 @@ def _seed_user_one_dragon_config(
     script_id: str,
     user_id: str,
     config_name: str,
+    *,
+    owner: str | None = None,
 ) -> dict[str, Any]:
-    """读取用户一条龙配置的种子：per-user 副本优先。
+    """读取一条龙配置的种子：owner 副本优先。
 
-    - 固定槽位名（MAS独立配置，账号独立模式）：副本缺失时以纯内置模板开始，
+    - 固定槽位名（MAS独立配置，MAS 配置来源）：副本缺失时以纯内置模板开始，
       不回退 BGI 实配（实配不是权威源，避免把 BGI 同名账号配置当底稿）。
-    - 其它配置名（非独立模式原生来源）：副本缺失时回退 BGI 实配 → 内置模板（旧行为）。
+    - 其它配置名（原生来源）：副本缺失时回退 BGI 实配 → 内置模板（旧行为）。
     """
     config_name = resolve_config_name(config_name)
     config: dict[str, Any] = {}
-    copy = read_file(per_user_one_dragon_path(script_id, user_id, config_name))
+    copy = read_file(
+        per_owner_one_dragon_path(script_id, owner or user_id, config_name)
+    )
     if isinstance(copy, dict) and copy:
         config = copy
     elif config_name == _MAS_ONE_DRAGON_SLOT_NAME:
@@ -2776,14 +2865,16 @@ def read_user_one_dragon_settings(
     script_id: str,
     user_id: str,
     config_name: str,
+    *,
+    owner: str | None = None,
 ) -> dict[str, Any]:
-    """读取某账号一条龙配置的设置项（右栏渲染）。
+    """读取某 owner 一条龙配置的设置项（右栏渲染）。
 
     种子顺序与 ``write_user_one_dragon`` 一致（见 ``_seed_user_one_dragon_config``）；
-    独立模式固定名副本缺失时以内置模板为准，保证右栏显示的是将生效的值。
+    MAS 配置来源下固定名副本缺失时以内置模板为准，保证右栏显示的是将生效的值。
     """
     return _pick_settings(
-        _seed_user_one_dragon_config(root, script_id, user_id, config_name)
+        _seed_user_one_dragon_config(root, script_id, user_id, config_name, owner=owner)
     )
 
 
@@ -2793,14 +2884,18 @@ def write_user_one_dragon_settings(
     user_id: str,
     config_name: str,
     settings: dict[str, Any],
+    *,
+    owner: str | None = None,
 ) -> None:
-    """把右栏设置项写回 per-user 副本（不触碰 BGI 同名实配）。
+    """把右栏设置项写回 owner 副本（不触碰 BGI 同名实配）。
 
-    副本种子见 ``_seed_user_one_dragon_config``：独立模式固定名副本缺失时以纯内置模板
-    为底稿，仅覆盖白名单键并保留结构字段；运行时 ``write_user_one_dragon`` 以本副本为
+    副本种子见 ``_seed_user_one_dragon_config``：MAS 配置来源下固定名副本缺失时以纯内置
+    模板为底稿，仅覆盖白名单键并保留结构字段；运行时 ``write_user_one_dragon`` 以本副本为
     种子物化到 MAS 槽位，设置即生效。
     """
-    config = _seed_user_one_dragon_config(root, script_id, user_id, config_name)
+    config = _seed_user_one_dragon_config(
+        root, script_id, user_id, config_name, owner=owner
+    )
     for key, value in (settings or {}).items():
         if key in _ONE_DRAGON_SETTING_SET:
             config[key] = value
@@ -2811,7 +2906,9 @@ def write_user_one_dragon_settings(
             if struct_key not in config and struct_key in base:
                 config[struct_key] = base[struct_key]
     config_name = resolve_config_name(config_name)
-    write_file(per_user_one_dragon_path(script_id, user_id, config_name), config)
+    write_file(
+        per_owner_one_dragon_path(script_id, owner or user_id, config_name), config
+    )
 
 
 def apply_groups(

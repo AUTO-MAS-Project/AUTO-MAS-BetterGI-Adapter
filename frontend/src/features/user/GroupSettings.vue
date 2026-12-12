@@ -6,6 +6,8 @@
 import GroupSettingsPane from './GroupSettingsPane.vue'
 import type { UserActions } from './userActions'
 import type { Domain, Option } from '../../shared/api'
+import type { DragonSettingField } from '../../shared/groupSettingsSchema'
+import type { GroupSettingsApi } from './useGroupSettings'
 
 defineProps<{
   editor: UserActions
@@ -15,7 +17,12 @@ defineProps<{
   domains: Domain[]
   disabled: boolean
   t: (key: string) => string
+  settings?: GroupSettingsApi
+  embedded?: boolean
+  onPickStrategy?: (field: DragonSettingField) => void
 }>()
+
+const emit = defineEmits<{ zoom: [] }>()
 </script>
 
 <template>
@@ -27,5 +34,9 @@ defineProps<{
     :domains="domains"
     :disabled="disabled"
     :t="t"
+    :settings="settings"
+    :embedded="embedded"
+    :on-pick-strategy="onPickStrategy"
+    @zoom="emit('zoom')"
   />
 </template>

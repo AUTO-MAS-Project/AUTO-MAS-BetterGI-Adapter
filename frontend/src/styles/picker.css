@@ -1,0 +1,47 @@
+/*
+ * 挑选项弹窗的候选列表：设置面板与页面级「通用战斗策略」弹窗共用。
+ * 单独成文件是为了只被用户页入口引入——脚本页不需要这 ~0.6KB。
+ */
+/* ---- 用户页：挑选项弹窗的候选列表（设置面板与页面级策略弹窗共用）---- */
+.bgi-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.bgi-picker-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  max-height: 420px;
+}
+
+.bgi-picker-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  padding: 6px;
+}
+
+.bgi-picker-item {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.bgi-picker-item.active {
+  /* 不依赖 --ant-color-primary-bg：宿主没开 cssVar 时该变量不存在，选中态会静默丢失 */
+  background: #1677ff1f;
+  color: #1677ff;
+  font-weight: 600;
+}
+
+.bgi-picker-muted {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}

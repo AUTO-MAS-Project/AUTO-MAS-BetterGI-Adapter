@@ -19,6 +19,7 @@ const emit = defineEmits<{
   rename: [row: Entry]
   copy: [row: Entry]
   remove: [row: Entry]
+  removeMany: [rows: Entry[]]
 }>()
 </script>
 
@@ -32,5 +33,6 @@ const emit = defineEmits<{
     @rename="emit('rename', $event)"
     @copy="emit('copy', $event)"
     @remove="emit('remove', $event)"
+    @remove-many="emit('removeMany', $event)"
   />
 </template>

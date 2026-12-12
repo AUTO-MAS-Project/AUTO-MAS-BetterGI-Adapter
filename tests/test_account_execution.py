@@ -102,6 +102,9 @@ def test_materialized_queue_preserves_switches_and_instance_copies(tmp_path, man
             PartyName="", DailyRewardPartyName="", AutoBossStrategyName=""
         )
     )
+    # 运行期字段视图与配置 owner 由 __init__ 解析；手工构造时按「独立来源」补齐
+    worker.od_fields = worker.cur_user_config.OneDragon
+    worker.config_owner = uid
     worker.use_mas_config = worker.use_execution_layer = worker.custom_exec_enabled = (
         True
     )
@@ -383,6 +386,8 @@ def test_group_editor_limits_fields_and_keeps_upstream_extensions(
     monkeypatch.setattr(api_service, "_bettergi_script_config", lambda sid: None)
     monkeypatch.setattr(api_service, "_bettergi_user_id", lambda *args: uid)
     monkeypatch.setattr(api_service, "_bettergi_root", lambda config: tmp_path)
+    # owner 解析另测（test_shared_config）：这里只验证字段白名单与上游扩展保留
+    monkeypatch.setattr(api_service, "_config_owner", lambda *args: uid)
     directory = tmp_path / "User" / "ScriptGroup"
     directory.mkdir(parents=True)
     data = {

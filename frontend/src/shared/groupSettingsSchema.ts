@@ -12,6 +12,8 @@ export type DragonSettingField = {
   options?: { label: string; value: string }[]
   /** select 是否开启搜索过滤（首领等大候选集用） */
   searchable?: boolean
+  /** options 已自带「默认」档（如每周秘境奖励用 0 表示默认）：不再追加空值默认项 */
+  ownDefault?: boolean
   /** BGI 原生灰色说明（帮助文案），渲染为 label 右侧的 help 图标 */
   help?: string
   /** bool 反向显示/写回（true=界面勾选时存 false；用于「原粹树脂耗尽模式」等反义开关） */
@@ -495,12 +497,8 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
               options: LEY_LINE_TYPE_OPTIONS,
               help: '留空时使用独立任务默认设置。',
             },
-            {
-              key: `LeyLineRun${key}`,
-              label: '执行',
-              type: 'bool' as const,
-              help: '仅勾选的星期执行；未勾选则不执行。',
-            },
+            // 「执行」列的表头已说明含义，不再挂 help（原提示：仅勾选的星期执行…）
+            { key: `LeyLineRun${key}`, label: '执行', type: 'bool' as const },
           ],
         })),
       ],
@@ -750,6 +748,15 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           masterKey: 'AutoBossSpecifyRunCount',
           masterValue: true,
           help: '原粹不足时使用脆弱树脂补充。',
+        },
+        {
+          key: 'AutoBossTotalRunCountLimit',
+          label: '累计成功领奖次数上限',
+          type: 'number',
+          min: 0,
+          masterKey: 'AutoBossSpecifyRunCount',
+          masterValue: true,
+          help: '0 = 不限制；按成功领取奖励次数累计（跨运行），达到上限后跳过首领讨伐。',
         },
       ],
     },
