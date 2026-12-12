@@ -90,6 +90,11 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
    * 结果是界面显示服务端值、磁盘上却没有这次修改。
    */
   function reset() {
+    if (timer) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    pendingInstance = undefined
     readVersion++
     store.value = {}
     dirty.value = {}
@@ -198,6 +203,9 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       clearTimeout(timer)
       timer = undefined
     }
+    // 没有未决改动就是成功：不能把上一轮失败的 chain 当成这次 flush 的结果
+    // （否则切组会被误判为保存失败、白白退回原组）。
+    if (!dirtySources().length) return true
     if (!allDirty) return save()
     let ok = true
     while (dirtySources().length) {

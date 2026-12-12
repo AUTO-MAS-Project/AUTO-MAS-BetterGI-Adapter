@@ -74,18 +74,30 @@ const selected = computed(() => queue.selected.value)
 const oneDragon = computed(() => config.value.OneDragon ?? {})
 
 const nameLocked = computed(() => selected.value?.kind === 'builtin')
-const projectGroupName = computed(() => (selected.value ? queue.groupName(selected.value) : ''))
+
+/**
+ * 右栏真正绑定、且已确认保存完毕的行。
+ *
+ * 选中行 `selected` 可以立即跟着点击变，但右栏只跟 `bound` 走：A 的保存还没落库时，
+ * 用户点 B 不会把 A 的草稿/实例名换成 B 的，避免「用 B 的键提交 A 的数据」。
+ */
+const boundUid = ref<number | null>(null)
+const bound = computed(
+  () => queue.rows.value.find(row => row.uid === boundUid.value) ?? null
+)
+
+const projectGroupName = computed(() => (bound.value ? queue.groupName(bound.value) : ''))
 
 /**
  * 内置组设置状态挂在这里（而不是面板内部）：
  * 内联面板与「放大」弹窗要共用同一份草稿，否则两边各写各的会互相覆盖。
  */
 const settings = useGroupSettings(editor, {
-  group: () => (selected.value?.kind === 'builtin' ? selected.value.name : ''),
-  instance: () => (selected.value ? queue.groupName(selected.value) : ''),
+  group: () => (bound.value?.kind === 'builtin' ? bound.value.name : ''),
+  instance: () => (bound.value ? queue.groupName(bound.value) : ''),
   sections: () =>
-    selected.value?.kind === 'builtin'
-      ? (BUILTIN_GROUP_SETTING_SECTIONS[selected.value.name] ?? [])
+    bound.value?.kind === 'builtin'
+      ? (BUILTIN_GROUP_SETTING_SECTIONS[bound.value.name] ?? [])
       : [],
 })
 
@@ -93,47 +105,83 @@ const settings = useGroupSettings(editor, {
  * 切行/实例改名都要重新读：步骤名由「同组行里 uid 最小者」决定，删掉首实例会让
  * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键。
  */
-const settingsKey = computed(() =>
-  selected.value?.kind === 'builtin'
-    ? `${selected.value.uid}:${queue.groupName(selected.value)}`
+const selectionKey = computed(() =>
+  selected.value
+    ? `${selected.value.uid}:${selected.value.kind}:${queue.groupName(selected.value)}`
     : ''
 )
 
 const zoomOpen = ref(false)
 
 /**
- * 最近一次「已接受」的组键：保存失败时用它把选中行退回去。
- * 与 `settingsKey` 分开是因为后者是用户操作的目标，前者是真正落定过的状态。
+ * 最近一次「已接受」的选择键：保存失败时用它判断是否真的需要换组。
+ * 与 `selectionKey` 分开是因为后者是用户操作的目标，前者是真正落定过的状态。
  */
 const appliedSettingsKey = ref('')
 /** 回退选中行会再次触发下面的 watcher，用它跳过那一轮。 */
 const revertingSelection = ref(false)
+/** 正在保存旧组/读新组：右栏保持禁用，避免把编辑写进错误的实例。 */
+const switching = ref(false)
+let switchQueued = false
+let selectionVersion = 0
 
-watch(settingsKey, async next => {
+async function applySelection(next: string, version: number): Promise<void> {
   if (revertingSelection.value) {
     revertingSelection.value = false
     return
   }
-  // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
-  // 若在这里继续走 reset()，界面会显示下一组的服务端值，而这一组还背着未落库的修改。
-  const flushed = await settings.flushPending(true)
-  if (!flushed && appliedSettingsKey.value && next !== appliedSettingsKey.value) {
-    const target = queue.rows.value.find(
-      row => `${row.uid}:${queue.groupName(row)}` === appliedSettingsKey.value
-    )
-    if (target) {
-      revertingSelection.value = true
-      queue.selectedUid.value = target.uid
-    }
-    props.panel.notify('error', t('bettergiSettingsSwitchBlocked'))
+  if (switching.value) {
+    switchQueued = true
     return
   }
-  zoomOpen.value = false
-  settings.reset()
-  appliedSettingsKey.value = next
-  if (!next) return
-  await settings.read()
-})
+  if (next === appliedSettingsKey.value) return
+
+  switching.value = true
+  try {
+    // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
+    // 只有 flush 成功才允许 reset/换绑，绝不把未落库的修改带进下一组。
+    const flushed = await settings.flushPending(true)
+    if (!flushed) {
+      // 保存失败：草稿与脏标记必须留在原组。用户已经点回原组时不必再回退，
+      // 但仍要提示保存失败（否则会被当成“切组没反应”）。
+      if (version === selectionVersion) {
+        const target = bound.value
+        if (target) {
+          revertingSelection.value = true
+          queue.selectedUid.value = target.uid
+        }
+      }
+      props.panel.notify('error', t('bettergiSettingsSwitchBlocked'))
+      return
+    }
+    if (version !== selectionVersion) {
+      // 保存期间用户又点了别的行：本次目标已过期，交给排队的那一轮处理。
+      return
+    }
+    if (selectionKey.value !== next) return
+
+    zoomOpen.value = false
+    settings.reset()
+    appliedSettingsKey.value = next
+    boundUid.value = selected.value?.uid ?? null
+    if (bound.value?.kind === 'builtin') await settings.read()
+  } finally {
+    switching.value = false
+    if (switchQueued) {
+      switchQueued = false
+      void applySelection(selectionKey.value, selectionVersion)
+    }
+  }
+}
+
+watch(
+  selectionKey,
+  next => {
+    selectionVersion++
+    void applySelection(next, selectionVersion)
+  },
+  { immediate: true }
+)
 
 /** 策略弹窗：顶部「通用战斗策略」与右栏策略字段共用同一个（field 为空即页面字段）。 */
 const strategyOpen = ref(false)
@@ -559,18 +607,18 @@ function removeRows(rows: Entry[]) {
               />
 
               <div class="bettergi-groups-detail-pane">
-                <template v-if="selected">
+                <template v-if="bound">
                   <div class="bettergi-groups-detail-header">
                     <div class="bettergi-groups-detail-title">
-                      <a-tag size="small">{{ queue.prefixLabel(selected) }}</a-tag>
-                      <span class="bettergi-groups-detail-name">{{ queue.label(selected) }}</span>
+                      <a-tag size="small">{{ queue.prefixLabel(bound) }}</a-tag>
+                      <span class="bettergi-groups-detail-name">{{ queue.label(bound) }}</span>
                     </div>
                     <div
                       class="config-group-item-capsule"
-                      :class="{ active: queue.enabled(selected) }"
+                      :class="{ active: queue.enabled(bound) }"
                       role="switch"
-                      :aria-checked="queue.enabled(selected)"
-                      @click="queue.toggle(selected)"
+                      :aria-checked="queue.enabled(bound)"
+                      @click="queue.toggle(bound)"
                     >
                       <span class="config-group-item-dot"></span>
                     </div>
@@ -580,26 +628,26 @@ function removeRows(rows: Entry[]) {
                     <!-- 状态在页面级（settings），所以不需要按 uid 重建；放大时只渲染弹窗那一份，
                          避免同一组出现两个面板实例互相覆盖草稿 -->
                     <GroupSettings
-                      v-if="selected.kind === 'builtin' && !zoomOpen"
+                      v-if="bound.kind === 'builtin' && !zoomOpen"
                       :editor="editor"
-                      :group="selected.name"
-                      :instance="queue.groupName(selected)"
+                      :group="bound.name"
+                      :instance="queue.groupName(bound)"
                       :strategies="strategies"
                       :domains="domains"
-                      :disabled="disabled"
+                      :disabled="disabled || switching"
                       :t="t"
                       :settings="settings"
                       :on-pick-strategy="openStrategyPicker"
                       @zoom="zoomOpen = true"
                     />
                     <GroupProjects
-                      v-else-if="selected.kind !== 'builtin'"
-                      :key="`project:${selected.uid}`"
+                      v-else-if="bound.kind !== 'builtin'"
+                      :key="`project:${bound.uid}`"
                       :editor="editor"
-                      :row="selected"
+                      :row="bound"
                       :name="projectGroupName"
                       :catalogs="catalogs"
-                      :disabled="disabled"
+                      :disabled="disabled || switching"
                       :t="t"
                     />
                   </template>
@@ -656,17 +704,17 @@ function removeRows(rows: Entry[]) {
       :footer="null"
       :width="980"
       :z-index="1050"
-      :title="selected ? `${t('bettergiGroupSettingsZoom')} · ${queue.label(selected)}` : t('bettergiGroupSettingsZoom')"
+      :title="bound ? `${t('bettergiGroupSettingsZoom')} · ${queue.label(bound)}` : t('bettergiGroupSettingsZoom')"
     >
       <GroupSettings
-        v-if="zoomOpen && selected && selected.kind === 'builtin'"
+        v-if="zoomOpen && bound && bound.kind === 'builtin'"
         embedded
         :editor="editor"
-        :group="selected.name"
-        :instance="queue.groupName(selected)"
+        :group="bound.name"
+        :instance="queue.groupName(bound)"
         :strategies="strategies"
         :domains="domains"
-        :disabled="disabled"
+        :disabled="disabled || switching"
         :t="t"
         :settings="settings"
         :on-pick-strategy="openStrategyPicker"
