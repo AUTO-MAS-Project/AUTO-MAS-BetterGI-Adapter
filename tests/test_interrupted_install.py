@@ -210,7 +210,9 @@ async def test_native_upgrade_during_download_is_not_downgraded(
 
 
 @pytest.mark.asyncio
-async def test_mirror_alpha_current_version_does_not_authorize(installation, monkeypatch):
+async def test_mirror_alpha_current_version_does_not_authorize(
+    installation, monkeypatch
+):
     root, config, _ = installation
     config.Update.Channel = "beta"
     config.Update.MirrorChyanCDK = "test-cdk"

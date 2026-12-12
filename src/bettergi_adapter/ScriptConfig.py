@@ -20,7 +20,6 @@ from contextlib import suppress
 
 from auto_mas_core import ScriptConfigWorker, TaskMode
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.task_proxy_helpers import CONFIG_BASE_NATIVE, read_config_base
 from auto_mas_core.host.utils import IS_ELEVATED, ProcessManager, get_logger, process
@@ -34,8 +33,8 @@ logger = get_logger("BetterGI 脚本设置")
 class ScriptConfigTask(ScriptConfigWorker):
     """无参数启动 BetterGI 本体，供用户修改程序设置（原生 GUI 原生来源）。"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.cur_user_item = user
         self.use_mas_config = (
@@ -87,7 +86,7 @@ class ScriptConfigTask(ScriptConfigWorker):
             logger.warning(f"BetterGI 设置界面未能自动关闭：{_BGI_UNKILLABLE_HINT}")
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="warning", message=_BGI_UNKILLABLE_HINT),
             )
         if not self.crashed:
@@ -104,7 +103,7 @@ class ScriptConfigTask(ScriptConfigWorker):
         self._cleanup_leftover_slot()
         await Publisher.send(
             id=self.task_info.task_id,
-            type=protocol.TASK_NOTICE,
+            type="task.notice",
             data=WSTaskNoticeData(
                 level="error", message=f"BetterGI 设置任务出现异常: {e}"
             ),

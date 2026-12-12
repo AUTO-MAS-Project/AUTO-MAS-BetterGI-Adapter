@@ -23,7 +23,6 @@ from auto_mas_core import TaskMode, UserExpander
 from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_script_update import ScriptUpdateRequest, run_script_update
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_notification_report import (
     TaskResultReport,
     UserReportText,
@@ -34,10 +33,7 @@ from auto_mas_core.host.task_run_flow import point
 from auto_mas_core.host.utils import LOG_TYPE_ERROR, get_logger, log_box
 from auto_mas_core.host.utils_common_fluxdown_cli import FluxdownCancelUnconfirmed
 
-from .AutoProxy import _BGI_REL_EXE, AutoProxyTask
-from .ScriptConfig import ScriptConfigTask, ScriptViewTask
 from .tools import archive_native_backup, program_update
-from .Update import BetterGIUpdateTask
 
 logger = get_logger("BetterGI 调度器")
 
@@ -45,10 +41,12 @@ logger = get_logger("BetterGI 调度器")
 class BetterGIExpander(UserExpander):
     """在共享的安装目录锁内，逐账号运行 BetterGI。"""
 
-    maintenance = False
-
-    def __init__(self, script, config):
-        super().__init__(script, config)
+    def __init__(self, script, config, *, device=None):
+        super().__init__(script, config, device=device)
+        self._manual_update = (
+            self.task_info.mode == TaskMode.SCRIPT_CONFIG
+            and self.context.params.get("operation") == "update_game"
+        )
         self._install_access = ExitStack()
         self._program_update_prepared = False
         self._update_root = None
@@ -64,14 +62,16 @@ class BetterGIExpander(UserExpander):
 
     async def prepare(self):
         root = self.script_config.Info.RootPath
-        if self.task_info.mode != TaskMode.AUTO_PROXY and not self.maintenance:
+        if self.task_info.mode != TaskMode.AUTO_PROXY and not self._manual_update:
+            from .AutoProxy import _BGI_REL_EXE
+
             if root is None or not (root / _BGI_REL_EXE).is_file():
                 raise ValueError("请先设置有效的 BetterGI 脚本路径")
         if root is not None:
             self._install_access.enter_context(script_install.installation_access(root))
             self._update_root = root
             program_update.recover_update_notice(root)
-            if self.maintenance:
+            if self._manual_update:
                 await program_update.confirm_safe_game_update(root)
                 return
             if self.task_info.mode != TaskMode.AUTO_PROXY:
@@ -79,19 +79,27 @@ class BetterGIExpander(UserExpander):
             with suppress(Exception):
                 archive_native_backup(root)
 
-    def build_worker(self, user, config):
-        if self.maintenance:
+    def build_worker(self, user, config, *, device=None):
+        if self._manual_update:
+            from .Update import BetterGIUpdateTask
+
             if config is None:
                 raise ValueError("更新任务需要指定账号，请刷新后重试")
-            return BetterGIUpdateTask(self, user, config)
+            return BetterGIUpdateTask(self, user, config, device=None)
+        # 执行器的 OCR 等依赖只在实际创建任务时加载。
+        from .AutoProxy import AutoProxyTask
+        from .ScriptConfig import ScriptConfigTask, ScriptViewTask
+
         worker = {
             TaskMode.AUTO_PROXY: AutoProxyTask,
             TaskMode.SCRIPT_CONFIG: ScriptConfigTask,
             TaskMode.SCRIPT_VIEW: ScriptViewTask,
         }[self.task_info.mode]
-        return worker(self, user, config)
+        return worker(self, user, config, device=device)
 
     async def spawn(self, child):
+        from .AutoProxy import AutoProxyTask
+
         if isinstance(child, AutoProxyTask):
             await self._prepare_script_update()
             reason = await child.check_account()
@@ -102,7 +110,7 @@ class BetterGIExpander(UserExpander):
                 )
                 await Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(level="error", message=reason),
                 )
                 return
@@ -158,7 +166,7 @@ class BetterGIExpander(UserExpander):
                 with suppress(Exception):
                     await Publisher.send(
                         id=self.task_info.task_id,
-                        type=protocol.TASK_NOTICE,
+                        type="task.notice",
                         data=WSTaskNoticeData(level="warning", message=result),
                     )
             else:
@@ -216,7 +224,7 @@ class BetterGIExpander(UserExpander):
                 except Exception as exc:
                     await Publisher.send(
                         id=self.task_info.task_id,
-                        type=protocol.TASK_NOTICE,
+                        type="task.notice",
                         data=WSTaskNoticeData(
                             level="error", message=f"推送代理结果时出现异常: {exc}"
                         ),
@@ -257,9 +265,3 @@ class BetterGIExpander(UserExpander):
                 )
             )
         return _node_report.render_user_result_text(_report_rows)
-
-
-class BetterGIUpdateExpander(BetterGIExpander):
-    """账号页手动更新，使用同一安装锁和当前目标账号。"""
-
-    maintenance = True

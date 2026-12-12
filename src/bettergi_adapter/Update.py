@@ -20,7 +20,6 @@ from contextlib import suppress
 
 from auto_mas_core import ScriptConfigWorker
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.task_proxy_helpers import push_dispatch_log
 from auto_mas_core.host.utils import get_logger
@@ -38,8 +37,8 @@ class BetterGIUpdateTask(ScriptConfigWorker):
     流程那样静默放行）。
     """
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.cur_user_item = user
 
@@ -71,7 +70,7 @@ class BetterGIUpdateTask(ScriptConfigWorker):
         with suppress(Exception):
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 # 只推原因本身；「原神更新失败: 」这层前缀由前端词表加，两边都加会说两遍
                 data=WSTaskNoticeData(level="error", message=f"{e}"),
             )
