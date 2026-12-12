@@ -25,7 +25,7 @@ import json
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal, Self, cast
+from typing import Annotated, Any, Literal, Self, cast
 
 from auto_mas_core import ScriptEntry, UserEntry, config_manager, ui_visibility
 from auto_mas_core.host.config import (
@@ -53,9 +53,6 @@ from auto_mas_core.host.models_config_shared import (
     AccountRunFields,
     AccountRunStatusFields,
     AccountScriptHookFields,
-    _tag_last_status,
-    _tag_notes,
-    _tag_remained_days,
     none_as,
 )
 from auto_mas_core.host.utils import constants as _utils_constants
@@ -66,6 +63,47 @@ from .constants import (
     _BGI_LEGACY_SERVERS_TO_RESOURCE,
     _migrate_bgi_account_switch_default,
 )
+
+
+# 专项自行生成账号标签，不依赖宿主私有展示函数。
+def _tag_last_status(status: object) -> str:
+    """「上次」标签文案。存储值的默认是「未知」，但从没跑过的用户显示「未知」很怪，
+    页面上写成「未运行」；其余状态（成功 / 失败 / 运行中）原样。"""
+
+    text = str(status or "").strip()
+    return "未运行" if text in ("", "未知") else text
+
+
+def _tag_notes(config: Any) -> dict:
+    """备注标签。"""
+    notes = config.Info.Notes
+    return {
+        "text": (f"备注：{notes}" if len(notes) <= 20 else f"备注：{notes[:20]}..."),
+        "color": "default",
+    }
+
+
+def _tag_remained_days(config: Any) -> dict:
+    """剩余天数标签。"""
+    remained_day = config.Info.RemainedDay
+    if remained_day == -1:
+        tag_color = "default"
+    elif remained_day == 0:
+        tag_color = "red"
+    elif remained_day <= 3:
+        tag_color = "orange"
+    elif remained_day <= 7:
+        tag_color = "yellow"
+    elif remained_day <= 30:
+        tag_color = "blue"
+    else:
+        tag_color = "green"
+    return {
+        "text": (
+            f"剩余天数：{remained_day}天" if remained_day >= 0 else "剩余天数：无期限"
+        ),
+        "color": tag_color,
+    }
 
 
 class DesktopSessionRunFields(ConfigGroup):

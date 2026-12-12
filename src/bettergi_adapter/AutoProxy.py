@@ -29,7 +29,6 @@ from typing import Any
 from auto_mas_core import AutoProxyWorker
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_history import aggregate_data
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import (
     HistoryAggregationItem,
@@ -364,8 +363,8 @@ def _merge_one_dragon_reports(*phases: list[dict] | None) -> list[dict] | None:
 class AutoProxyTask(AutoProxyWorker):
     """BetterGI 自动代理：拼 `startOneDragon <configName>` 启动并监控日志"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.execution_failure_summary = ""
         self.script_config = expander.script_config
         self.history = expander.history
@@ -1883,7 +1882,7 @@ class AutoProxyTask(AutoProxyWorker):
         await self._push_dispatch_log(f"正在由 MAS 启动原神: {game_exe.name}")
         # 持有为实例属性：局部 ProcessManager 出栈后 asyncio 子进程 transport
         # 被 GC 会产生 unclosed 告警噪音；保留句柄不影响 CloseOnFinish 收尾语义
-        self.switch_game_manager = ClientProcess()
+        self.switch_game_manager = ClientProcess(device=self.device)
         # breakaway=True：游戏不该随后端退出（Runtime 用 KILL_ON_JOB_CLOSE 的
         # Job 监督后端，子进程默认留在 Job 里被连带回收；对齐模拟器/游戏客户端
         # 直拉调用点的既有惯例，见 windows/process.py 顶部契约说明）
@@ -2287,7 +2286,7 @@ class AutoProxyTask(AutoProxyWorker):
         with suppress(Exception):
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(
                     level="error",
                     message=f"BetterGI 自动代理任务出现异常: {e}",
@@ -2331,13 +2330,8 @@ class AutoProxyTask(AutoProxyWorker):
         退出直至 60s 超时抛异常，反而跳过后续的强制关闭（旧实现的游戏残留根因），
         故这里直接 /F 结束。
         """
-        from auto_mas_core.host.plugin_client import ClientControl
-        from auto_mas_core.host.task_client import ClientProcess
-        from auto_mas_core.host.task_game import current_game_session
-
-        session = current_game_session.get()
-        if session is not None and isinstance(session.control, ClientControl):
-            await ClientProcess().kill()
+        if self.device is not None and self.device.control.config.info.type == "client":
+            await ClientProcess(device=self.device).kill()
             return
         for image in names:
             try:

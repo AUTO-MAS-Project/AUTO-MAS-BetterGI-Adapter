@@ -267,6 +267,7 @@ logger = get_logger("托管管理 API")
     summary="获取 BetterGI 自动战斗策略选项",
     response_model=ComboBoxOut,
     status_code=200,
+    operation_id="get_bettergi_strategies_api_api_scripts_bettergi_strategies_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_strategies_api(scriptId: str) -> ComboBoxOut:
@@ -303,6 +304,7 @@ async def get_bettergi_strategies_api(scriptId: str) -> ComboBoxOut:
     summary="获取 BetterGI 一条龙自定义配置组",
     response_model=BetterGICustomGroupsOut,
     status_code=200,
+    operation_id="get_bettergi_custom_groups_api_api_scripts_bettergi_one_dragon_custom_groups_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_custom_groups_api(
@@ -351,6 +353,7 @@ async def get_bettergi_custom_groups_api(
     summary="获取 BetterGI 一条龙配置名列表",
     response_model=ComboBoxOut,
     status_code=200,
+    operation_id="get_bettergi_one_dragon_configs_api_api_scripts_bettergi_one_dragon_configs_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_one_dragon_configs_api(scriptId: str) -> ComboBoxOut:
@@ -387,6 +390,7 @@ async def get_bettergi_one_dragon_configs_api(scriptId: str) -> ComboBoxOut:
     summary="获取 BetterGI 可用自定义 JS 脚本列表",
     response_model=ComboBoxOut,
     status_code=200,
+    operation_id="get_bettergi_js_scripts_api_api_scripts_bettergi_js_scripts_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_js_scripts_api(scriptId: str) -> ComboBoxOut:
@@ -429,6 +433,7 @@ async def get_bettergi_js_scripts_api(scriptId: str) -> ComboBoxOut:
     summary="获取 BetterGI 可用键鼠脚本（录制）列表",
     response_model=ComboBoxOut,
     status_code=200,
+    operation_id="get_bettergi_key_mouse_scripts_api_api_scripts_bettergi_key_mouse_scripts_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_key_mouse_scripts_api(scriptId: str) -> ComboBoxOut:
@@ -466,6 +471,7 @@ async def get_bettergi_key_mouse_scripts_api(scriptId: str) -> ComboBoxOut:
     summary="获取 BetterGI 可用配置组列表",
     response_model=ComboBoxOut,
     status_code=200,
+    operation_id="get_bettergi_script_groups_api_api_scripts_bettergi_script_groups_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_script_groups_api(
@@ -513,6 +519,7 @@ async def get_bettergi_script_groups_api(
     summary="获取 BetterGI 配置组 json 详情（per-user 副本优先）",
     response_model=BetterGIScriptGroupDetailOut,
     status_code=200,
+    operation_id="get_bettergi_script_group_detail_api_api_scripts_bettergi_script_group_detail_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_script_group_detail_api(
@@ -561,6 +568,7 @@ async def get_bettergi_script_group_detail_api(
     summary="获取 BetterGI 某 JsScript 脚本目录的 settings.json UI 定义",
     response_model=BetterGIScriptSettingsUiOut,
     status_code=200,
+    operation_id="get_bettergi_script_settings_ui_api_api_scripts_bettergi_script_settings_ui_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_script_settings_ui_api(
@@ -601,6 +609,7 @@ async def get_bettergi_script_settings_ui_api(
     summary="获取 BetterGI 某 JsScript 脚本目录的 README 内容",
     response_model=BetterGIScriptReadmeOut,
     status_code=200,
+    operation_id="get_bettergi_script_readme_api_api_scripts_bettergi_script_readme_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_script_readme_api(
@@ -689,6 +698,7 @@ async def get_bettergi_script_dirs_api(scriptId: str) -> BetterGIScriptDirsOut:
     summary="获取 BetterGI 地图追踪目录树",
     response_model=BetterGIPathingTreeOut,
     status_code=200,
+    operation_id="get_bettergi_auto_pathing_tree_api_api_scripts_bettergi_auto_pathing_tree_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_auto_pathing_tree_api(scriptId: str) -> BetterGIPathingTreeOut:
@@ -730,6 +740,7 @@ async def get_bettergi_auto_pathing_tree_api(scriptId: str) -> BetterGIPathingTr
     summary="获取 BetterGI 一条龙设置项（右栏按任务分组展示）",
     response_model=BetterGIOneDragonSettingsOut,
     status_code=200,
+    operation_id="get_bettergi_one_dragon_settings_api_api_scripts_bettergi_one_dragon_settings_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_one_dragon_settings_api(
@@ -774,6 +785,7 @@ async def get_bettergi_one_dragon_settings_api(
     summary="保存 BetterGI 一条龙设置项到 per-user 副本",
     response_model=OutBase,
     status_code=200,
+    operation_id="save_bettergi_one_dragon_settings_api_api_scripts_bettergi_one_dragon_settings_post",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def save_bettergi_one_dragon_settings_api(
@@ -815,6 +827,7 @@ async def save_bettergi_one_dragon_settings_api(
     summary="设置一条龙 Plan 某步骤的启用状态（按实例名，支持 基名-后缀）",
     response_model=OutBase,
     status_code=200,
+    operation_id="set_one_dragon_plan_step_enabled_api_scripts_bettergi_one_dragon_plan_step_enabled_post",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def set_one_dragon_plan_step_enabled(
@@ -1064,6 +1077,7 @@ async def get_bettergi_domain_catalog_api(
     summary="保存 BetterGI 配置组 json 到 per-user 副本",
     response_model=OutBase,
     status_code=200,
+    operation_id="save_bettergi_script_group_api_api_scripts_bettergi_script_group_save_post",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def save_bettergi_script_group_api(
@@ -1114,6 +1128,7 @@ async def save_bettergi_script_group_api(
     summary="获取游戏客户端信息（路径 + 渠道，账号页透传展示）",
     response_model=BetterGIGameInfoOut,
     status_code=200,
+    operation_id="get_bettergi_game_info_api_api_scripts_bettergi_game_info_get",
     openapi_extra={"x-auto-mas-mcp": True},
 )
 async def get_bettergi_game_info_api(
@@ -1181,7 +1196,18 @@ async def get_editor_context(script_id: UUID, user_id: UUID):
 async def start_game_update(script_id: UUID, user_id: UUID):
     _editor_account(script_id, user_id)
     try:
-        task_id = await TaskManager.start_maintenance(str(user_id))
+        from auto_mas_core import TaskMode
+
+        task_id = await TaskManager.start(
+            TaskMode.SCRIPT_CONFIG,
+            {
+                0: {
+                    "uid": str(script_id),
+                    "children": {0: {"uid": str(user_id)}},
+                    "params": {"operation": "update_game"},
+                }
+            },
+        )
     except (ValueError, RuntimeError) as error:
         raise HTTPException(409, str(error)) from error
     return {"taskId": str(task_id)}

@@ -13,6 +13,7 @@ from app.config import ConfigCollection, config_manager
 from app.core import Config, Plugin
 from app.core.i18n import I18nManager
 from app.models.config import PluginRecord, PluginRegistryCollection
+from app.models.config.script import ScriptConfigCollection
 from app.plugin.calls import CallGate
 from app.plugin.frontend import MountedFrontend
 from app.plugin.http import HttpRegistry
@@ -72,7 +73,7 @@ async def mount_frontend(monkeypatch):
 async def test_recording_preparation_cannot_recreate_deleted_account_data(
     monkeypatch, tmp_path
 ):
-    scripts = ConfigCollection.build(BetterGIConfig)
+    scripts = ScriptConfigCollection.build(BetterGIConfig)
     await scripts.activate()
     monkeypatch.setattr(Config, "ScriptConfig", scripts)
     monkeypatch.setitem(config_manager._collections, "ScriptConfig", scripts)
@@ -205,12 +206,11 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         prefix = f"/api/plugin/{NAME}"
-        for path in ("/api/scripts", prefix):
-            result = await client.get(
-                f"{path}/bettergi/one-dragon/configs", params=ids, headers=headers
-            )
-            assert result.status_code == result.json()["code"] == 200, result.text
-            assert result.json()["data"][0]["value"] == "默认配置"
+        result = await client.get(
+            f"{prefix}/bettergi/one-dragon/configs", params=ids, headers=headers
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        assert result.json()["data"][0]["value"] == "默认配置"
         editor = f"{prefix}/editor/user/{script_id}/{user_id}"
         context = await client.get(editor, headers=headers)
         assert context.json() == {

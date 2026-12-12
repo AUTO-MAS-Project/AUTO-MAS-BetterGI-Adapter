@@ -207,3 +207,56 @@ async def test_native_upgrade_during_download_is_not_downgraded(
     update.run_installer.assert_not_awaited()
     assert update.read_version(root) == Version("0.57.0")
     assert not (script_install.workspace(root) / "bgi-install.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_mirror_alpha_current_version_does_not_authorize(
+    installation, monkeypatch
+):
+    root, config, _ = installation
+    config.Update.Channel = "beta"
+    config.Update.MirrorChyanCDK = "test-cdk"
+    monkeypatch.setattr(update, "read_version", lambda root: Version("0.68.0a1"))
+    query = AsyncMock(return_value="0.68.0-alpha.1")
+    authorize = AsyncMock()
+    monkeypatch.setattr(update, "_query_mirror_version", query)
+    monkeypatch.setattr(update, "_authorize_mirror_download", authorize)
+    assert "无需更新" in await update.update_before_run(root, config)
+    query.assert_awaited_once_with("alpha")
+    authorize.assert_not_awaited()
+    update.download_script_package.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_mirror_stable_unannounced_never_authorizes(installation, monkeypatch):
+    root, config, _ = installation
+    config.Update.MirrorChyanCDK = "test-cdk"
+    gate = AsyncMock(return_value="暂缓本次更新")
+    authorize = AsyncMock()
+    monkeypatch.setattr(update, "check_stable_distribution", gate)
+    monkeypatch.setattr(update, "_authorize_mirror_download", authorize)
+    assert "暂缓" in await update.update_before_run(root, config)
+    gate.assert_awaited_once_with(Version("0.56.0"))
+    authorize.assert_not_awaited()
+    update.download_script_package.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_retry_reuses_verified_installer(installation):
+    root, config, _ = installation
+    original = update.run_installer.side_effect
+    update.run_installer.side_effect = RuntimeError("interrupted")
+    with pytest.raises(RuntimeError, match="interrupted"):
+        await update.update_before_run(root, config)
+    update.run_installer.side_effect = original
+    assert "已更新" in await update.update_before_run(root, config)
+    update.download_script_package.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_mirror_query_compatibility_never_sends_cdk(monkeypatch):
+    request = AsyncMock(return_value={"data": {"version_name": "0.68.0-alpha.1"}})
+    monkeypatch.setattr(update._transport, "query_mirror_version", None, raising=False)
+    monkeypatch.setattr(update, "request_mirror_resource", request)
+    assert await update._query_mirror_version("alpha") == "0.68.0-alpha.1"
+    assert request.await_args.kwargs["params"] == {"channel": "alpha"}
