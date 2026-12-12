@@ -13,6 +13,8 @@ const props = defineProps<{
   value?: Value
   options?: Option[]
   disabled?: boolean
+  /** 表格单元格等场景：列头已经写了标题，这里不再重复渲染 label */
+  hideLabel?: boolean
 }>()
 const emit = defineEmits<{ change: [value: Value] }>()
 
@@ -48,7 +50,8 @@ const multiOptions = computed(() => {
 
 const selectOptions = computed<Option[]>(() => {
   const items: Option[] = []
-  if (!choices.value.some(item => item.value === '')) {
+  // 候选自带默认档时（如奖励列的 0）不再追加空值默认项，否则下拉里会出现两个「默认」
+  if (!props.field.ownDefault && !choices.value.some(item => item.value === '')) {
     items.push({ value: '', label: props.editor.t('defaultValue') })
   }
   if (selected.value && !choices.value.some(item => item.value === selected.value)) {
@@ -83,7 +86,7 @@ function commitText() {
     @update:checked="(checked: boolean) => emit('change', checked !== !!field.invert)"
   />
   <a-form-item v-else>
-    <template #label>
+    <template v-if="!hideLabel" #label>
       <span class="bgi-form-label">
         <span>{{ editor.t(field.label) }}</span>
         <a-tooltip v-if="field.help" :title="editor.t(field.help)">

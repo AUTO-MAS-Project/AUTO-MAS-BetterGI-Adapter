@@ -62,6 +62,13 @@ class BetterGIOneDragonSettingsOut(OutBase):
     )
 
 
+class BetterGIPlanStepIn(BaseModel):
+    """一条龙 Plan 里单个步骤的启用状态（批量写入用）"""
+
+    name: str = Field(..., description="步骤名（形如 自动秘境 / 自动秘境-3）")
+    enabled: bool = Field(True, description="是否启用")
+
+
 class BetterGIOneDragonSettingsIn(BaseModel):
     """BetterGI 一条龙设置项写入请求"""
 
@@ -255,6 +262,25 @@ class BetterGIGameInfoOut(OutBase):
     source: Optional[Literal["用户", "全局"]] = Field(
         default=None, description="生效路径来源"
     )
+
+
+BetterGIOpenTarget = Literal[
+    "repo",
+    "jsScript",
+    "autoPathing",
+    "oneDragon",
+    "scriptGroup",
+    "keyMouseScript",
+    "autoFight",
+    "exe",
+]
+
+
+class BetterGIOpenPathIn(BaseModel):
+    """打开 BetterGI 目录 / 启动主程序（只传固定键，不传路径）"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    key: BetterGIOpenTarget = Field(..., description="目标键（固定枚举）")
 
 
 router = APIRouter()
@@ -683,6 +709,42 @@ async def get_bettergi_script_dirs_api(scriptId: str) -> BetterGIScriptDirsOut:
         )
 
 
+@router.post(
+    "/bettergi/open-path",
+    tags=["BetterGI"],
+    summary="在资源管理器中打开 BetterGI 目录，或启动 BetterGI 主程序",
+    response_model=OutBase,
+    status_code=200,
+)
+async def open_bettergi_path_api(req: BetterGIOpenPathIn = Body(...)) -> OutBase:
+    """按固定键打开 BetterGI 常用目录，或启动 BetterGI 本体。
+
+    刻意让调用方只能传 ``key``：目标一律由后端按该托管的 ``RootPath`` 现算，前端无法
+    让宿主打开自己指定的路径或程序。``exe`` 对应「打开 BetterGI」——其 GUI 内含
+    调度器/一条龙入口。
+
+    不声明 ``x-auto-mas-mcp``：这是会在桌面弹出窗口 / 启动程序的本地副作用操作，
+    不开放给 MCP 工具面。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        target = bettergi_api.open_script_path(req.scriptId, req.key)
+        return OutBase(code=200, status="success", message=f"已打开 {target}")
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"open_bettergi_path_api失败: {type(e).__name__}: {e}"
+        )
+        return OutBase(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
 @router.get(
     "/bettergi/auto-pathing-tree",
     tags=["BetterGI"],
@@ -849,6 +911,49 @@ async def set_one_dragon_plan_step_enabled(
     except Exception as e:
         logger.opt(exception=True).warning(
             f"set_one_dragon_plan_step_enabled失败: {type(e).__name__}: {e}"
+        )
+        return OutBase(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/plan/steps-enabled",
+    tags=["BetterGI"],
+    summary="批量设置一条龙 Plan 步骤启用状态（整批单次写入）",
+    response_model=OutBase,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def set_one_dragon_plan_steps_enabled(
+    scriptId: str = Query(...),
+    userId: str = Query(...),
+    steps: List[BetterGIPlanStepIn] = Body(...),
+) -> OutBase:
+    """一次请求改多个步骤的启用状态，整批合并成**一次** Plan 写入。
+
+    批量启停（队列多选后的启用/禁用）必须走这里：逐条调用 `step-enabled` 会在中途
+    失败时留下「部分已落库」的状态，而前端只能整体回滚界面，界面与磁盘就对不上了。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        applied = await bettergi_api.set_plan_steps_enabled(
+            scriptId, userId, [(step.name, step.enabled) for step in steps]
+        )
+        return OutBase(
+            code=200,
+            status="success",
+            message=f"已更新 {applied} 个步骤",
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"set_one_dragon_plan_steps_enabled失败: {type(e).__name__}: {e}"
         )
         return OutBase(
             code=400

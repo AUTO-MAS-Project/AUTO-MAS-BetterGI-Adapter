@@ -44,12 +44,30 @@ function findNode(nodes: PathingTreeNode[], key: string): PathingTreeNode | null
 const isMasOwnGroup = (name: string): boolean =>
   name.startsWith('MAS-') || name === 'MAS切换账号' || name === 'MAS一条龙'
 
+/** BetterGI 官方在线脚本站（本地检出目录无法跳转到它的页面，故用网页版仓库）。 */
+const BGI_SCRIPT_SITE = 'https://s.bettergi.com/'
+
+/**
+ * 「打开目录 / 启动 BetterGI」的目标键。
+ * 后端只接受这些固定键、不接受路径：目标由后端按托管 RootPath 现算，
+ * 前端拿不到「打开任意路径」的能力。
+ */
+export type OpenTarget =
+  | 'repo'
+  | 'jsScript'
+  | 'autoPathing'
+  | 'oneDragon'
+  | 'scriptGroup'
+  | 'keyMouseScript'
+  | 'autoFight'
+  | 'exe'
+
 /**
  * 用户页共享的 BetterGI 目录快照：JS 脚本 / 配置组 / 录制 / 地图追踪树。
  * 只读，不参与保存队列；`revision` 变化时重新拉取。
  */
 export function useCatalogs(editor: UserActions) {
-  const { context, panel, t, get, report } = editor
+  const { context, panel, t, get, request, ids, report } = editor
   const revision = panel.configRevision
 
   const jsScripts = ref<Option[]>([])
@@ -136,9 +154,30 @@ export function useCatalogs(editor: UserActions) {
 
   watch([() => context.value?.rootConfigured, revision], () => void load(), { immediate: true })
 
+  const opening = ref<OpenTarget | ''>('')
+
+  /** 在资源管理器中打开 BetterGI 的常用目录，或启动 BetterGI 本体（key='exe'）。 */
+  async function openTarget(key: OpenTarget) {
+    if (opening.value) return
+    opening.value = key
+    try {
+      await request('POST', '/bettergi/open-path', { scriptId: ids().scriptId, key })
+    } catch (cause) {
+      report(cause)
+    } finally {
+      opening.value = ''
+    }
+  }
+
+  /** 打开 BetterGI 官方在线脚本仓库。 */
+  function openScriptSite() {
+    panel.openExternal?.(BGI_SCRIPT_SITE)
+  }
+
   return {
     t,
     loading,
+    opening,
     jsScripts,
     scriptGroups,
     keyMouseScripts,
@@ -149,6 +188,8 @@ export function useCatalogs(editor: UserActions) {
     resolveKind,
     displayName,
     isMasOwnGroup,
+    openTarget,
+    openScriptSite,
   }
 }
 

@@ -1,5 +1,6 @@
 """验证 BetterGI 全页前端产物挂载和分发包。"""
 
+import json
 from pathlib import Path
 from shutil import copy2, copytree
 from zipfile import ZipFile
@@ -232,3 +233,25 @@ def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):
         assert paths <= assets <= set(archive.namelist())
         for path in assets:
             assert archive.read(path) == (sources / "src" / path).read_bytes()
+
+
+def test_panel_editor_locales_share_one_key_set():
+    """三语种的 `panel.editor.*` 键集必须一致：少一条，界面上就会直接显示原始 key。"""
+
+    prefix = "plugins.bettergi_adapter.panel.editor."
+    key_sets = {
+        locale: {
+            key
+            for key in json.loads(
+                (PACKAGE / "i18n" / f"{locale}.json").read_text(encoding="utf-8")
+            )
+            if key.startswith(prefix)
+        }
+        for locale in LOCALES
+    }
+    base = key_sets["zh-CN"]
+    assert base, "词表里没有任何 panel.editor 键"
+    for locale, keys in key_sets.items():
+        assert keys == base, (
+            f"{locale} 与 zh-CN 键集不一致：缺 {sorted(base - keys)}，多 {sorted(keys - base)}"
+        )
