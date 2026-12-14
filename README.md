@@ -1,5 +1,5 @@
 <!-- auto-mas:i18n
-{"display_name_i18n":{"zh_CN":"BetterGI 专项","en":"BetterGI adapter","ja":"BetterGI アダプター"},"description_i18n":{"zh_CN":"使用 BetterGI 运行原神一条龙，管理账号配置和备份。","en":"Run BetterGI tasks and manage Genshin Impact accounts and configuration backups.","ja":"BetterGI で原神のタスクを実行し、アカウント設定とバックアップを管理します。"},"tags_i18n":{"zh_CN":["原神","脚本适配"],"en":["Genshin Impact","Script adapter"],"ja":["原神","スクリプト"]}}
+{"display_name_i18n":{"zh_TW":"BetterGI 專項","zh_CN":"BetterGI 专项","en":"BetterGI adapter","ja":"BetterGI アダプター"},"description_i18n":{"zh_TW":"使用 BetterGI 執行原神一條龍，管理帳號配置和備份。","zh_CN":"使用 BetterGI 运行原神一条龙，管理账号配置和备份。","en":"Run BetterGI tasks and manage Genshin Impact accounts and configuration backups.","ja":"BetterGI で原神のタスクを実行し、アカウント設定とバックアップを管理します。"},"tags_i18n":{"zh_TW":["原神","腳本轉接"],"zh_CN":["原神","脚本适配"],"en":["Genshin Impact","Script adapter"],"ja":["原神","スクリプト"]}}
 -->
 
 # AUTO-MAS BetterGI Adapter
