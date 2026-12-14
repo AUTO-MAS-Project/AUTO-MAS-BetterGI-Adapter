@@ -1501,6 +1501,14 @@ def ensure_keymouse_groups(
     录制在 BetterGI 一条龙里只能作为配置组的 ``type=KeyMouse`` project 执行（不能像 JS 脚本
     那样被一条龙直接引用）；用户导出的「录制测试.json」即包含 ``type=KeyMouse`` 的 project。
     """
+    write_keymouse_groups(prepare_keymouse_groups(root, script_id, user_id, names))
+
+
+def prepare_keymouse_groups(
+    root: Path, script_id: str, user_id: str, names: list[str]
+) -> dict[Path, dict[str, Any]]:
+    """扫描录制并生成待写内容，供账号提交后的复核使用。"""
+    groups: dict[Path, dict[str, Any]] = {}
     for name in names:
         if not isinstance(name, str) or not name:
             continue
@@ -1518,7 +1526,14 @@ def ensure_keymouse_groups(
         rec = _keymouse_file_for(root, name)
         if not rec:
             continue
-        write_file(copy_path, _make_keymouse_script_group(name, rec))
+        groups[copy_path] = _make_keymouse_script_group(name, rec)
+    return groups
+
+
+def write_keymouse_groups(groups: dict[Path, dict[str, Any]]) -> None:
+    for path, value in groups.items():
+        if not path.is_file():
+            write_file(path, value)
 
 
 def resolve_custom_group(

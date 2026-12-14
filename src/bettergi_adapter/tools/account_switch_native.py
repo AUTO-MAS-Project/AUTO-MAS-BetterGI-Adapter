@@ -73,7 +73,6 @@ from auto_mas_core.host.tools import ocr as _tool_ocr
 from auto_mas_core.host.utils import IS_WINDOWS, get_logger
 from auto_mas_core.host.utils import display as _utils_display
 from auto_mas_core.host.utils_common import game_window as _game_window
-from auto_mas_core.host.utils_process_session import desktop_process_target
 from PIL import Image
 
 from .account_switch import mask_account
@@ -1633,20 +1632,6 @@ async def async_switch_account(
     on_log: Callable[[str], None] | None = None,
 ) -> bool:
     """async 版本：在后台线程执行完整切换流程，避免阻塞事件循环。"""
-    if (desktop := desktop_process_target.get()) is not None:
-        from auto_mas_core.host.task_desktop_session_worker import run_desktop_action
-
-        return await run_desktop_action(
-            desktop,
-            "bettergi_switch_account",
-            {
-                "account": account,
-                "password": password,
-                "resource": resource,
-                "plugin_path": str(Path(__file__).resolve().parents[2]),
-            },
-            on_log,
-        )
     stop = threading.Event()
     token = _stop_event.set(stop)
     try:
