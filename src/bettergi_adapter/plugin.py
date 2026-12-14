@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from .api import panel_router
 from .api import router as editor_router
 from .config import BetterGIConfig, BetterGIUserConfig
-from .manager import BetterGIExpander
+from .manager import BetterGIExpander, execution_session_prepare
 from .tools.restore_service import RESTORE_POOLS
 
 router = APIRouter()
@@ -18,10 +18,6 @@ router.include_router(panel_router, prefix="/api/plugin/bettergi_adapter")
 
 
 def execution_session_check(config, context):
-    if config.Update.TakeoverEnabled:
-        return "unsupported_config"
-    if config.Run.UseAdmin and not context.elevated:
-        return "admin_required"
     return None
 
 
@@ -39,6 +35,7 @@ class Plugin(ScriptAdapterPlugin):
         ),
         activity_game="genshin",
         execution_session_check=execution_session_check,
+        execution_session_prepare=execution_session_prepare,
         restore_pools=tuple(RESTORE_POOLS),
     )
 

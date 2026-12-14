@@ -42,6 +42,67 @@ from .Update import BetterGIUpdateTask
 logger = get_logger("BetterGI 调度器")
 
 
+async def prepare_program_update(script, config, *, owner=None):
+    """Prepare the installation in the caller's process scope and installation lock."""
+    root = config.Info.RootPath
+    if root is None:
+        return
+    owner = script if owner is None else owner
+    if config.Update.TakeoverEnabled:
+        await script.set_log("正在检查 BetterGI 本体更新…")
+
+        async def progress(downloaded: int, total: int, speed: float) -> None:
+            await script.set_log(
+                f"BetterGI 更新下载：{downloaded / 1024**2:.1f} / {total / 1024**2:.1f} MB"
+            )
+
+        try:
+            point(owner, "script_update")
+            result = await run_script_update(
+                ScriptUpdateRequest(script.script_id, "BetterGI"),
+                program_update.update_before_run,
+                root,
+                config,
+                progress=progress,
+                installer_progress=script.set_log,
+            )
+        except (script_install.InstallUnsafeError, FluxdownCancelUnconfirmed):
+            point(owner, "script_update", state="failed")
+            raise
+        except Exception as error:
+            point(owner, "script_update", state="failed")
+            await program_update.confirm_current_install(root)
+            result = f"BetterGI 更新准备失败，沿用当前安装继续任务：{error}"
+            logger.warning(result)
+            with suppress(Exception):
+                await Publisher.send(
+                    id=str(script.root.uid),
+                    type=protocol.TASK_NOTICE,
+                    data=WSTaskNoticeData(level="warning", message=result),
+                )
+        else:
+            point(owner, "script_update", state="succeeded", key="checked")
+        await script.set_log(result)
+    else:
+        # 关闭接管仍不能启动上轮未确认安装；不发远程请求。
+        marker = script_install.workspace(root) / "bgi-install.json"
+        if marker.exists():
+            raise script_install.InstallUnsafeError(
+                "BetterGI 上次安装未确认，请开启更新托管重试或手动修复"
+            )
+
+
+async def execution_session_prepare(script, config):
+    if script.root.info.mode != TaskMode.AUTO_PROXY:
+        return
+    root = config.Info.RootPath
+    if root is None:
+        return
+    with script_install.installation_access(root):
+        program_update.recover_update_notice(root)
+        await prepare_program_update(script, config)
+
+
 class BetterGIExpander(UserExpander):
     """在共享的安装目录锁内，逐账号运行 BetterGI。"""
 
@@ -131,49 +192,14 @@ class BetterGIExpander(UserExpander):
             if self.script_config.Update.TakeoverEnabled:
                 await program_update.confirm_current_install(root)
             return
-        if self.script_config.Update.TakeoverEnabled:
-            await self.script_info.set_log("正在检查 BetterGI 本体更新…")
+        from app.execution_session.services import is_worker
 
-            async def progress(downloaded: int, total: int, speed: float) -> None:
-                await self.script_info.set_log(
-                    f"BetterGI 更新下载：{downloaded / 1024**2:.1f} / {total / 1024**2:.1f} MB"
-                )
-
-            try:
-                point(self, "script_update")
-                result = await run_script_update(
-                    ScriptUpdateRequest(self.script_info.script_id, "BetterGI"),
-                    program_update.update_before_run,
-                    root,
-                    self.script_config,
-                    progress=progress,
-                    installer_progress=self.script_info.set_log,
-                )
-            except (script_install.InstallUnsafeError, FluxdownCancelUnconfirmed):
-                point(self, "script_update", state="failed")
-                raise
-            except Exception as error:
-                point(self, "script_update", state="failed")
-                await program_update.confirm_current_install(root)
-                result = f"BetterGI 更新准备失败，沿用当前安装继续任务：{error}"
-                logger.warning(result)
-                with suppress(Exception):
-                    await Publisher.send(
-                        id=self.task_info.task_id,
-                        type=protocol.TASK_NOTICE,
-                        data=WSTaskNoticeData(level="warning", message=result),
-                    )
-            else:
-                point(self, "script_update", state="succeeded", key="checked")
-            await self.script_info.set_log(result)
-            program_update.suppress_update_notice(root)
+        if is_worker():
+            await program_update.confirm_current_install(root)
         else:
-            # 关闭接管仍不能启动上轮未确认安装；不发远程请求。
-            marker = script_install.workspace(root) / "bgi-install.json"
-            if marker.exists():
-                raise script_install.InstallUnsafeError(
-                    "BetterGI 上次安装未确认，请开启更新托管重试或手动修复"
-                )
+            await prepare_program_update(self.script_info, self.script_config, owner=self)
+        if self.script_config.Update.TakeoverEnabled:
+            program_update.suppress_update_notice(root)
         self._program_update_prepared = True
 
     async def finish(self):
