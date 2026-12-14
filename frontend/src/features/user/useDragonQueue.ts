@@ -45,7 +45,7 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
   const { panel, t, disabled, runOperation, request, reloadContext } = editor
   const config = panel.values
 
-  const editable = computed(() => config.value.Info?.Base !== 'native')
+  const editable = computed(() => config.value.info?.mode !== 'native')
   const steps = computed(() => planSteps(config.value.OneDragon?.Plan))
   const groups = computed<string[]>(() => parseList<string>(config.value.OneDragon?.Groups))
   const customGroups = computed<Group[]>(() =>

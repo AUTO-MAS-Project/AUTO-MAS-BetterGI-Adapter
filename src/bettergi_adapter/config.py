@@ -21,13 +21,12 @@
 
 from __future__ import annotations
 
-import json
 from copy import deepcopy
 from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, cast
 
-from auto_mas_core import ScriptEntry, UserEntry, config_manager, ui_visibility
+from auto_mas_core import ScriptEntry, TagItem, UserEntry, config_manager
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -40,24 +39,21 @@ from auto_mas_core.host.config import (
     ui,
     virtual_field,
 )
-from auto_mas_core.host.config_hints import migrate_legacy_fields
 from auto_mas_core.host.config_types import (
     FilePath,
     FolderPath,
     JsonListString,
+    WindowsNameString,
 )
 from auto_mas_core.host.models_config_queue import Webhook
 from auto_mas_core.host.models_config_shared import (
-    AccountCredentialFields,
-    AccountNameFields,
     AccountRunFields,
     AccountRunStatusFields,
-    AccountScriptHookFields,
     none_as,
 )
 from auto_mas_core.host.utils import constants as _utils_constants
 from auto_mas_core.services import run_in_worker
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .constants import (
     _BGI_LEGACY_SERVERS_TO_RESOURCE,
@@ -76,7 +72,7 @@ def _tag_last_status(status: object) -> str:
 
 def _tag_notes(config: Any) -> dict:
     """备注标签。"""
-    notes = config.Info.Notes
+    notes = config.info.notes
     return {
         "text": (f"备注：{notes}" if len(notes) <= 20 else f"备注：{notes[:20]}..."),
         "color": "default",
@@ -85,7 +81,7 @@ def _tag_notes(config: Any) -> dict:
 
 def _tag_remained_days(config: Any) -> dict:
     """剩余天数标签。"""
-    remained_day = config.Info.RemainedDay
+    remained_day = config.info.remained_day
     if remained_day == -1:
         tag_color = "default"
     elif remained_day == 0:
@@ -116,10 +112,6 @@ class DesktopSessionRunFields(ConfigGroup):
 
 class BetterGIUserConfig(UserEntry):
     "BetterGI 账号配置（更好的原神）"
-
-    @ui_visibility("action.edit_native")
-    def _edit_native_visibility(self) -> UiVisibility:
-        return self.native_config_visibility()
 
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""
@@ -178,10 +170,64 @@ class BetterGIUserConfig(UserEntry):
 
     Data: DataFields = Field(default_factory=DataFields)
 
-    class InfoFields(
-        AccountNameFields, AccountCredentialFields, AccountScriptHookFields
-    ):
-        Base: Annotated[
+    @model_validator(mode="before")
+    @classmethod
+    def _prepare_input(cls, value):
+        """旧版同时保存了基类默认值和专项设置，读取专项实际使用的值。"""
+        if isinstance(value, dict) and ("Info" in value or "Notify" in value):
+            value = dict(value)
+            if isinstance(value.get("Info"), dict) and isinstance(
+                value.get("info"), dict
+            ):
+                metadata = dict(value["info"])
+                for old, current in (
+                    ("Base", "mode"),
+                    ("Mode", "mode"),
+                    ("IfQuickConfig", "if_quick_config"),
+                ):
+                    if old in value["Info"]:
+                        metadata.pop(current, None)
+                value["info"] = metadata
+            if "Notify" in value:
+                value.pop("notify", None)
+        return super()._prepare_input(value)
+
+    class InfoFields(UserEntry.Info):
+        config_path: Virtual[str] = None
+        name: Annotated[WindowsNameString, legacy(group="Info", name="Name")] = Field(
+            default_factory=lambda: "新账号", description="账号名称"
+        )
+        notes: Annotated[
+            str, legacy(group="Info", name="Notes"), ui(widget="textarea")
+        ] = Field(default_factory=lambda: "无", description="备注")
+        remained_day: Annotated[
+            int,
+            Field(ge=-1, le=9999),
+            none_as(-1),
+            legacy(group="Info", name="RemainedDay"),
+        ] = Field(default_factory=lambda: -1, description="剩余天数")
+        enabled: Annotated[bool, legacy(group="Info", name="Status")] = Field(
+            default_factory=lambda: True, description="是否启用"
+        )
+        id: Annotated[str, encrypted(), legacy(group="Info", name="Id")] = Field(
+            description="账号", default_factory=lambda: ""
+        )
+        password: Annotated[str, encrypted(), legacy(group="Info", name="Password")] = (
+            Field(description="密码", default_factory=lambda: "")
+        )
+        if_script_after_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptAfterTask")
+        ] = Field(default_factory=lambda: False, description="是否在任务后执行脚本")
+        if_script_before_task: Annotated[
+            bool, legacy(group="Info", name="IfScriptBeforeTask")
+        ] = Field(default_factory=lambda: False, description="是否在任务前执行脚本")
+        script_after_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptAfterTask")
+        ] = Field(default_factory=lambda: None, description="任务后脚本路径")
+        script_before_task: Annotated[
+            FilePath, legacy(group="Info", name="ScriptBeforeTask")
+        ] = Field(default_factory=lambda: None, description="任务前脚本路径")
+        mode: Annotated[
             Literal["shared", "independent", "native"],
             legacy(
                 group="Info",
@@ -189,62 +235,46 @@ class BetterGIUserConfig(UserEntry):
                 convert=_utils_constants.normalize_base_source,
             ),
             ui(options=["independent", "native"]),
+            legacy(group="Info", name="Base"),
         ] = Field(
             default_factory=lambda: "independent",
             description="base 来源（shared=共享/independent=独立/native=原生）",
         )
-
-        Id: Annotated[str, encrypted()] = Field(
-            description="账号", default_factory=lambda: ""
-        )
-
-        IfQuickConfig: Annotated[bool, ui(visibility=UiVisibility.HIDE)] = Field(
+        if_quick_config: Annotated[
+            bool,
+            ui(visibility=UiVisibility.HIDE),
+            legacy(group="Info", name="IfQuickConfig"),
+        ] = Field(
             default_factory=lambda: True,
             description="是否启用覆写常规配置（与配置来源独立，按账号保存）",
         )
 
-        Password: Annotated[str, encrypted()] = Field(
-            description="密码", default_factory=lambda: ""
-        )
+    info: InfoFields = Field(default_factory=InfoFields)
 
-    Info: InfoFields = Field(default_factory=InfoFields)
-
-    class NotifyFields(ConfigGroup):
-        Enabled: bool = Field(
-            default_factory=lambda: False, description="是否启用账号通知"
-        )
-
-        IfSendDropStatistics: bool = Field(
+    class NotifyFields(UserEntry.Notify):
+        if_send_drop_statistics: Annotated[
+            bool,
+            legacy(group="Notify", name="IfSendDropStatistics"),
+            ui(visibility=lambda entry: entry._notify_visibility()),
+        ] = Field(
             default_factory=lambda: True,
             description="是否统计掉落（BGI「奖励识别」）：默认开启；开启后运行前强制打开奖励识别， 并把日志里的逐轮识别结果汇总进统计通知",
         )
-
-        IfSendMail: bool = Field(
-            default_factory=lambda: False, description="是否发送邮件"
-        )
-
-        IfSendStatistic: bool = Field(
-            default_factory=lambda: False, description="是否发送账号统计信息"
-        )
-
-        IfServerChan: bool = Field(
-            default_factory=lambda: False, description="是否启用 Server 酱"
-        )
-
-        PushLogMode: Literal["关闭", "逐条", "汇总"] = Field(
+        if_send_statistic: Annotated[
+            bool,
+            legacy(group="Notify", name="IfSendStatistic"),
+            ui(visibility=lambda entry: entry._notify_visibility()),
+        ] = Field(default_factory=lambda: False, description="是否发送账号统计信息")
+        push_log_mode: Annotated[
+            Literal["关闭", "逐条", "汇总"],
+            legacy(group="Notify", name="PushLogMode"),
+            ui(visibility=lambda entry: entry._notify_visibility()),
+        ] = Field(
             default_factory=lambda: "汇总",
             description="任务报告节点详情的推送模式（一条龙/执行层分步表）： 关闭 = 不注入；逐条 = 逐条带回时间戳；汇总 = 按状态聚合",
         )
 
-        ServerChanKey: str = Field(
-            default_factory=lambda: "", description="Server 酱密钥"
-        )
-
-        ToAddress: str = Field(
-            default_factory=lambda: "", description="账号通知收件地址"
-        )
-
-    Notify: NotifyFields = Field(default_factory=NotifyFields)
+    notify: NotifyFields = Field(default_factory=NotifyFields)
 
     class OneDragonFields(ConfigGroup):
         AutoBossStrategyName: str = Field(
@@ -321,7 +351,7 @@ class BetterGIUserConfig(UserEntry):
 
         Resource: Literal["官服", "B服", "亚服", "欧服", "美服", "港澳台服"] = Field(
             default_factory=lambda: "官服",
-            description="切换账号配置（BetterGI「切换账号多模式」脚本专项适配） 账号/密码复用 Info.Id / Info.Password（密码经 EncryptValidator 加密） 切换模式不再由账号配置，运行时按密码是否填写推断： 填密码 → 「账号+密码+OCR」，未填 → 「下拉列表」；B服 强制「B服切换另一个账号匹配+键鼠」。 游戏服务器（账号所在服务器：官服/B服/国际服各服务器）",
+            description="切换账号配置（BetterGI「切换账号多模式」脚本专项适配） 账号/密码复用 info.id / info.password（密码经 EncryptValidator 加密） 切换模式不再由账号配置，运行时按密码是否填写推断： 填密码 → 「账号+密码+OCR」，未填 → 「下拉列表」；B服 强制「B服切换另一个账号匹配+键鼠」。 游戏服务器（账号所在服务器：官服/B服/国际服各服务器）",
         )
 
         Uid: str = Field(
@@ -338,9 +368,11 @@ class BetterGIUserConfig(UserEntry):
         )
 
     Task: TaskFields = Field(default_factory=TaskFields)
-    Notify_CustomWebhooks: ConfigCollection[Webhook] = collection(Webhook)
+    custom_webhooks: Annotated[
+        ConfigCollection[Webhook], legacy(group="", name="Notify_CustomWebhooks")
+    ] = collection(Webhook)
 
-    def getTags(self) -> str:
+    def getTags(self) -> list[dict[str, str]]:
         tags = []
         last_status = self.Data.LastProxyStatus
         tags.append(
@@ -349,14 +381,14 @@ class BetterGIUserConfig(UserEntry):
                 "color": "red" if last_status == "失败" else "green",
             }
         )
-        if self.Info.IfQuickConfig:
+        if self.info.if_quick_config:
             config_name = "MAS独立配置"
         else:
             config_name = self.Task.OneDragonConfigName or "未设置"
         tags.append({"text": f"一条龙：{config_name}", "color": "orange"})
         tags.append(_tag_remained_days(self))
         tags.append(_tag_notes(self))
-        return json.dumps(tags, ensure_ascii=False)
+        return tags
 
     @classmethod
     def normalize_payload(cls, data):
@@ -375,31 +407,20 @@ class BetterGIUserConfig(UserEntry):
                 )
             else:
                 switch["Resource"] = "官服"
-        normalized_data = migrate_legacy_fields(cls, normalized_data)
-        info = normalized_data.get("Info")
+        normalized_data = cls._prepare_input(normalized_data)
+        info = normalized_data.get("info")
         if isinstance(info, dict):
-            base = info.get("Base")
+            base = info.get("mode")
             if base in ("shared", "independent", "native"):
-                info["IfQuickConfig"] = base != "native"
+                info["if_quick_config"] = base != "native"
         return normalized_data
 
-    @virtual_field("Info.Tag")
-    def compute_Info_Tag(self):
+    @virtual_field("info.tags")
+    def compute_tags(self) -> list[TagItem]:
         try:
-            return self.getTags()
+            return [TagItem(**item) for item in self.getTags()]
         except Exception as exc:
-            return str(exc)
-
-    class Metadata(UserEntry.Info):
-        config_path: Virtual[str] = None
-        name: Virtual[str] = None
-        enabled: Virtual[bool] = None
-
-    info: Metadata = Field(default_factory=Metadata)
-
-    @virtual_field("info.name")
-    def plugin_name(self):
-        return self.Info.Name
+            return [TagItem(text=str(exc), color="red")]
 
     @virtual_field("info.config_path")
     def plugin_config_path(self):
@@ -412,10 +433,6 @@ class BetterGIUserConfig(UserEntry):
             return ""
         return str(Config.data_path / str(script.uid) / str(self.uid))
 
-    @virtual_field("info.enabled")
-    def plugin_enabled(self):
-        return self.Info.Status
-
     async def _activate_from_payload(self, payload, *, regenerate_uuids=False):
         await super()._activate_from_payload(
             type(self).normalize_payload(payload), regenerate_uuids=regenerate_uuids
@@ -426,12 +443,12 @@ class BetterGIUserConfig(UserEntry):
         user: BetterGIUserConfig, event: FieldChangeEvent
     ) -> None:
         """来源切换时同步运行路径使用的旧开关。"""
-        user.Info.IfQuickConfig = event.value != "native"
+        user.info.if_quick_config = event.value != "native"
         await user.commit()
 
 
 BetterGIUserConfig.connect(
-    BetterGIUserConfig.apply_config_source, phase="runtime", group="Info", field="Base"
+    BetterGIUserConfig.apply_config_source, phase="runtime", group="info", field="mode"
 )
 
 

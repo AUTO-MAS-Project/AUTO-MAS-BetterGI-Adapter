@@ -57,7 +57,7 @@ class BetterGIExpander(UserExpander):
 
     def can_run_user(self, entry):
         return super().can_run_user(entry) and (
-            self.task_info.mode != TaskMode.AUTO_PROXY or entry.Info.RemainedDay != 0
+            self.task_info.mode != TaskMode.AUTO_PROXY or entry.info.remained_day != 0
         )
 
     async def prepare(self):

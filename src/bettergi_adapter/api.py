@@ -1185,7 +1185,7 @@ async def get_editor_context(script_id: UUID, user_id: UUID):
     script, user = _editor_account(script_id, user_id)
     path = client_executable_path(user)
     return {
-        "base": user.Info.Base,
+        "base": user.info.mode,
         "rootConfigured": script.Info.RootPath is not None,
         "gamePath": str(path) if path is not None else "",
         "plan": user.OneDragon.Plan,

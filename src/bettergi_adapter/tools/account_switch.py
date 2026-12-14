@@ -35,7 +35,7 @@ MAS 按当前账号配置生成一个独立的配置组 ``MAS切换账号``，�
   ``record_switch_checkout_result``），下一轮才删除中央仓库副本
   ``{RootPath}/Repos/bettergi-scripts-list`` 强制完整重建；首次启用不会删用户已有仓库。
 
-账号密码来源：MAS 账号配置 ``Info.Id`` / ``Info.Password``（密码已加密存储），
+账号密码来源：MAS 账号配置 ``info.id`` / ``info.password``（密码已加密存储），
 下拉列表模式下由 MAS 负责把完整手机号/邮箱转换为游戏下拉列表显示的打码形式。
 """
 

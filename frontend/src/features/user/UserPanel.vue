@@ -63,7 +63,7 @@ const catalogs = useCatalogs(editor)
 const queue = useDragonQueue(editor, catalogs)
 
 /** 原生来源：MAS 任务面板整体隐藏（由 BGI 原生配置接管）。 */
-const masEnabled = computed(() => config.value.Info?.Base !== 'native')
+const masEnabled = computed(() => config.value.info?.mode !== 'native')
 const selected = computed(() => queue.selected.value)
 const oneDragon = computed(() => config.value.OneDragon ?? {})
 
@@ -73,14 +73,14 @@ const projectGroupName = computed(() => (selected.value ? queue.groupName(select
 /** 基本信息里的账号/密码字段（BasicInfoBlock 的 extra-fields 契约）。 */
 const accountFields = computed(() => [
   {
-    field: 'Id',
+    field: 'id',
     type: 'text' as const,
     label: t('bettergiAccount'),
     hint: t('bettergiAccountHint'),
     placeholder: t('bettergiEnterAccount'),
   },
   {
-    field: 'Password',
+    field: 'password',
     type: 'password' as const,
     label: t('password'),
     hint: t('bettergiPasswordHint'),
@@ -117,7 +117,7 @@ const pushLogModeOptions = computed(() => [
   { label: t('bettergiPushLogList'), value: '逐条' },
   { label: t('bettergiPushLogSummary'), value: '汇总' },
 ])
-const pushLogMode = computed(() => String(config.value.Notify?.PushLogMode ?? '汇总'))
+const pushLogMode = computed(() => String(config.value.notify?.push_log_mode ?? '汇总'))
 
 watch(
   () => config.value.OneDragon?.DailyRewardPartyName,
@@ -179,7 +179,7 @@ onMounted(async () => {
 // 目录快照、策略/秘境目录与一条龙配置名都需按新来源重拉。
 watch(
   [
-    () => config.value.Info?.Base,
+    () => config.value.info?.mode,
     configRevision,
     () => context.value?.rootConfigured,
   ],
@@ -204,9 +204,9 @@ function updateOneDragon(fields: Record<string, Value>) {
   void saveFields('OneDragon', fields)
 }
 
-/** 采集节点详情：`Notify.PushLogMode` 只接受三态字面量。 */
+/** 采集节点详情：`notify.push_log_mode` 只接受三态字面量。 */
 function commitPushLogMode(value: unknown) {
-  void saveFields('Notify', { PushLogMode: String(value ?? '汇总') })
+  void saveFields('notify', { push_log_mode: String(value ?? '汇总') })
 }
 
 function openAdd() {
@@ -285,8 +285,8 @@ function removeRow(row: Entry) {
         :show-actions="false"
         :quick-config-readonly="true"
         :options="configModeOptions"
-        :base-binding="{ group: 'Info', field: 'Base' }"
-        :quick-config-binding="{ group: 'Info', field: 'IfQuickConfig' }"
+        :base-binding="{ group: 'info', field: 'mode' }"
+        :quick-config-binding="{ group: 'info', field: 'if_quick_config' }"
       />
 
       <a-row :gutter="24">

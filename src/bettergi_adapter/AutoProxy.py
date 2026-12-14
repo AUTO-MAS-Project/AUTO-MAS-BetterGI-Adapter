@@ -371,7 +371,7 @@ class AutoProxyTask(AutoProxyWorker):
         self.cur_user_item = user
         self.cur_user_uid = uuid.UUID(user.info.user_id)
         self.cur_user_config = config
-        self.push_log_mode = config.Notify.PushLogMode
+        self.push_log_mode = config.notify.push_log_mode
         self.push_log = []
         self._log_progress = {}
         self._ready = False
@@ -397,7 +397,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 路径当前不可达（含一条龙平面周表键那部分写入）。按维护者决策保留实现，
         # 将来若恢复开关可直接复用。
         self.writes_native_config = self.config_base == CONFIG_BASE_NATIVE and bool(
-            self.cur_user_config.Info.IfQuickConfig
+            self.cur_user_config.info.if_quick_config
         )
         # 原生配置的运行前快照与本次写入内容（还原前比对，保护运行期间的外部修改）
         self._native_one_dragon_snapshot: dict | None = None
@@ -442,7 +442,7 @@ class AutoProxyTask(AutoProxyWorker):
         ):
             await self.cur_user_item.set_state(status="跳过")
             return "今日代理次数已达上限, 跳过该账号"
-        if self.cur_user_config.Info.RemainedDay == 0:
+        if self.cur_user_config.info.remained_day == 0:
             await self.cur_user_item.set_state(status="跳过")
             return "账号剩余天数为 0, 跳过该账号"
 
@@ -453,10 +453,10 @@ class AutoProxyTask(AutoProxyWorker):
         # 合法配置（国际服未配账号不应被拦，2026-09-24 复核）。
         method = self._account_switch_method()
         resource = str(self.cur_user_config.Switch.Resource or "官服").strip()
-        account = str(self.cur_user_config.Info.Id or "").strip()
+        account = str(self.cur_user_config.info.id or "").strip()
         if method == "MAS" and account:
             if resource == "官服":
-                if not str(self.cur_user_config.Info.Password or ""):
+                if not str(self.cur_user_config.info.password or ""):
                     # 无密码走下拉列表匹配，要求账号能生成掩码锚点（手机号/邮箱）；
                     # 第三方登录账号没有打码锚点，无法在登录记录中定位
                     if "*" not in account_switch.mask_account(account):
@@ -639,7 +639,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 本次会跑的战斗步骤打开识别（执行层走 Plan.settings），并在运行前把 BGI 全局
         # autoDomainConfig.rewardRecognitionEnabled 置 true（覆盖原生一条龙路径）。
         self.drop_statistics_enabled = bool(
-            self.cur_user_config.Notify.IfSendDropStatistics
+            self.cur_user_config.notify.if_send_drop_statistics
         )
         if self.drop_statistics_enabled:
             for _step in self.plan_combat_steps:
@@ -658,7 +658,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 报告聚合（build_user_result_text）自然只有结果行。写回 UserItem 供
         # final_task 收尾读取——prepare 在此之前崩溃时读到 UserItem 默认「汇总」，
         # 不会 AttributeError 掩盖原始错误。
-        self.push_log_mode = str(self.cur_user_config.Notify.PushLogMode or "汇总")
+        self.push_log_mode = str(self.cur_user_config.notify.push_log_mode or "汇总")
 
         # 第 1 层（最高优先级）：队伍配置表按「战斗场景」匹配选队，写入独立的
         # masTeamOverride / masStrategyOverride，由执行层 main.js 以最高优先级读取，
@@ -1617,7 +1617,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 后 BGI attach 运行中的客户端。
         user_game_path = str(client_executable_path(self.cur_user_config) or "").strip()
 
-        account = str(self.cur_user_config.Info.Id or "").strip()
+        account = str(self.cur_user_config.info.id or "").strip()
         method = self._account_switch_method()
         if not account:
             return not user_game_path or await self._start_account_game(user_game_path)
@@ -1628,7 +1628,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         resource = str(self.cur_user_config.Switch.Resource or "官服").strip()
         uid = str(self.cur_user_config.Switch.Uid or "").strip()
-        password = str(self.cur_user_config.Info.Password or "")
+        password = str(self.cur_user_config.info.password or "")
 
         # 切换模式不再单独配置，按密码是否填写推断：
         # 填密码 → 「账号+密码+OCR」，未填 → 「下拉列表」。
@@ -1819,7 +1819,7 @@ class AutoProxyTask(AutoProxyWorker):
         成功后游戏保持运行，与 BGI 脚本路径的收尾一致，由随后的一条龙接管。
         失败返回 False，由调用方中止任务。
         """
-        password = str(self.cur_user_config.Info.Password or "")
+        password = str(self.cur_user_config.info.password or "")
         resource = str(self.cur_user_config.Switch.Resource or "官服").strip()
 
         await self._push_dispatch_log("正在由 MAS 前台切换账号...")
@@ -2236,10 +2236,10 @@ class AutoProxyTask(AutoProxyWorker):
         if self.run_complete:
             if (
                 self.cur_user_config.Data.ProxyTimes == 0
-                and self.cur_user_config.Info.RemainedDay != -1
+                and self.cur_user_config.info.remained_day != -1
             ):
-                self.cur_user_config.Info.RemainedDay = (
-                    self.cur_user_config.Info.RemainedDay - 1
+                self.cur_user_config.info.remained_day = (
+                    self.cur_user_config.info.remained_day - 1
                 )
                 await self.cur_user_config.commit()
             self.cur_user_config.Data.ProxyTimes = (
@@ -2510,9 +2510,9 @@ class AutoProxyTask(AutoProxyWorker):
         """执行账号级任务前脚本；每账号一次，先于全部重试。"""
 
         self._user_scripts_started = True
-        if getattr(self.cur_user_config.Info, "IfScriptBeforeTask", False):
+        if getattr(self.cur_user_config.info, "if_script_before_task", False):
             await execute_script_task(
-                getattr(self.cur_user_config.Info, "ScriptBeforeTask", None),
+                getattr(self.cur_user_config.info, "script_before_task", None),
                 "脚本前任务",
             )
 
@@ -2522,10 +2522,10 @@ class AutoProxyTask(AutoProxyWorker):
         if not self._user_scripts_started:
             return
         self._user_scripts_started = False
-        if getattr(self.cur_user_config.Info, "IfScriptAfterTask", False):
+        if getattr(self.cur_user_config.info, "if_script_after_task", False):
             try:
                 await execute_script_task(
-                    getattr(self.cur_user_config.Info, "ScriptAfterTask", None),
+                    getattr(self.cur_user_config.info, "script_after_task", None),
                     "脚本后任务",
                 )
             except Exception as error:

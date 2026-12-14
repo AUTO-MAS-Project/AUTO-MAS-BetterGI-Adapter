@@ -55,9 +55,9 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
     await scripts.activate()
     await config_manager.flush()
     assert [str(uid) for uid in scripts[sid].users.keys()] == [first, second]
-    assert scripts[sid].users[first].Info.Base == "independent"
+    assert scripts[sid].users[first].info.mode == "independent"
     assert scripts[sid].Run.AccountSwitchMethod == "BGI"
-    assert scripts[sid].users[first].Info.IfQuickConfig
+    assert scripts[sid].users[first].info.if_quick_config
     assert scripts[sid].users[first].info.config_path == str(
         tmp_path / "data" / sid / first
     )

@@ -187,9 +187,10 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         ("mas", "user"),
         ("native", "script"),
     ]
-    assert any(
-        hint["field"] == "edit_native" and hint["editable"]
-        for hint in user._get_ui_hints()["action"]
+    assert "ScriptConfig" in user.info.supported_modes
+    assert all(
+        hint["field"] != "edit_native"
+        for hint in user._get_ui_hints().get("action", [])
     )
     for pool in ui.backupTargets:
         assert (await Config.list_config_backups(script_id, user_id, pool.key))[
@@ -248,7 +249,7 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
             json={**ids, "data": {"Info": {"Base": "native"}}},
         )
         assert result.status_code == result.json()["code"] == 200, result.text
-        assert user.Info.IfQuickConfig is False
+        assert user.info.if_quick_config is False
         assert (await client.get(editor, headers=headers)).json()["base"] == "native"
 
 
