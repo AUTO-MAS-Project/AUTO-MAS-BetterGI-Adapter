@@ -101,6 +101,17 @@ declare module '@auto-mas/host' {
     hints: ReadonlyArray<object>
   }
 
+  export interface PluginPanelLeaveContext {
+    /** 本次守卫执行专属的中止信号；守卫结束、超时、取消或面板卸载后自动 abort。 */
+    readonly signal: AbortSignal
+    /** 绑定本次守卫生命周期的确认弹窗；超时或取消时自动关闭。 */
+    confirm: (options: PluginPanelConfirmOptions) => Promise<{ confirmed: boolean }>
+  }
+
+  export type PluginPanelLeaveGuard = (
+    context: PluginPanelLeaveContext
+  ) => Promise<boolean> | boolean
+
   export interface PluginPanelContext {
     /** 运行时已有。挂载元信息。 */
     readonly mount: PluginPanelMount
@@ -144,6 +155,11 @@ declare module '@auto-mas/host' {
       changes: PluginPanelChange[],
       phase?: 'draft' | 'commit'
     ) => Promise<PluginPanelSaveResult>
+    /**
+     * 可选：仅接入了离页守卫的宿主容器提供（panelApi: 2 向后兼容）。
+     * 返回 `false` 拦截离页；宿主会在超时/异常时兜底放行。
+     */
+    registerBeforeLeave?: (guard: PluginPanelLeaveGuard) => () => void
     runAction: (
       group: string,
       field: string,

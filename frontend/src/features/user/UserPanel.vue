@@ -102,6 +102,13 @@ const settings = useGroupSettings(editor, {
 })
 
 /**
+ * 离开页面前的最后一道保护：卸载后宿主会立即取消本面板的请求，onScopeDispose 里的
+ * 异步补交发不出去。这里向宿主注册离页守卫，先等未决草稿落库；失败返回 false 留在
+ * 原页，草稿与脏标记都还在，用户可重试或明确放弃。宿主未接入该能力时保持原行为。
+ */
+const offBeforeLeave = panel.registerBeforeLeave?.(() => settings.flushPending(true))
+
+/**
  * 切行/实例改名都要重新读：步骤名由「同组行里 uid 最小者」决定，删掉首实例会让
  * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键。
  */
@@ -307,6 +314,7 @@ async function loadOneDragonConfigs() {
 }
 
 onScopeDispose(() => {
+  offBeforeLeave?.()
   optionsVersion++
   configsVersion++
 })
