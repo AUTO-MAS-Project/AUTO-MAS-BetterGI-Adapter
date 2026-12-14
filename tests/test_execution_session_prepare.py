@@ -36,7 +36,7 @@ async def test_host_hook_holds_installation_access_only_during_preparation(tmp_p
 
 @pytest.mark.asyncio
 async def test_worker_confirms_without_repeating_update(tmp_path, monkeypatch):
-    import app.execution_session.services as session
+    import auto_mas_core.execution_session as session
     monkeypatch.setattr(session, "is_worker", lambda: True)
     update = AsyncMock()
     confirm = AsyncMock()

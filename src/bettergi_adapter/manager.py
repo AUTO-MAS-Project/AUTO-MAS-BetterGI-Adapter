@@ -192,7 +192,7 @@ class BetterGIExpander(UserExpander):
             if self.script_config.Update.TakeoverEnabled:
                 await program_update.confirm_current_install(root)
             return
-        from app.execution_session.services import is_worker
+        from auto_mas_core.execution_session import is_worker
 
         if is_worker():
             await program_update.confirm_current_install(root)
