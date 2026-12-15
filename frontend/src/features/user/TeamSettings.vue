@@ -21,6 +21,7 @@ import {
 import { move, parseList } from '../../shared/queue'
 import type { OpenTarget } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
+import { pluginPopupContainer } from '../../shared/popup'
 
 type Scene = 'domain' | 'leyline' | 'boss'
 type Condition = Record<string, string>
@@ -320,6 +321,7 @@ const bossesInRegion = (region?: string): Option[] =>
         </draggable>
 
         <a-modal
+          :get-container="pluginPopupContainer"
           v-model:open="modalOpen"
           :title="index === undefined ? t('bettergiTeamAdd') : t('bettergiTeamEditTitle')"
           :width="920"

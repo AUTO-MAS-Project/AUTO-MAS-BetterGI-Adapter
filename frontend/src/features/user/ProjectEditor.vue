@@ -17,6 +17,7 @@ import { pathingDisplayName, type Entry } from '../../shared/queue'
 import type { Catalogs, PathingTreeNode } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
 import AddGroupModal from './AddGroupModal.vue'
+import { pluginPopupContainer } from '../../shared/popup'
 
 type Project = {
   name?: string
@@ -521,6 +522,7 @@ defineExpose({
     </a-spin>
 
     <a-modal
+      :get-container="pluginPopupContainer"
       v-model:open="modalOpen"
       :title="modalTitle"
       :ok-text="t('bettergiProjectSettingsSave')"

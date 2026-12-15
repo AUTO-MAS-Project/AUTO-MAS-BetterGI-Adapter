@@ -31,6 +31,7 @@ import {
   BUILTIN_GROUP_SETTING_SECTIONS,
   type DragonSettingField,
 } from '../../shared/groupSettingsSchema'
+import { pluginPopupContainer } from '../../shared/popup'
 
 /**
  * 账号编辑整页：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
@@ -726,6 +727,7 @@ function removeRows(rows: Entry[]) {
 
     <!-- 放大：与内联面板共用同一个 settings 实例（同一份草稿、同一条落库链） -->
     <a-modal
+      :get-container="pluginPopupContainer"
       v-model:open="zoomOpen"
       :footer="null"
       :width="980"
@@ -749,6 +751,7 @@ function removeRows(rows: Entry[]) {
 
     <!-- 策略选择：顶部字段与右栏策略共用（field 为空表示写页面字段） -->
     <a-modal
+      :get-container="pluginPopupContainer"
       v-model:open="strategyOpen"
       :title="t('bettergiBattleStrategy')"
       :footer="null"

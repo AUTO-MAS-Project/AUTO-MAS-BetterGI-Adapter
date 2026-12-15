@@ -29,9 +29,18 @@ console.error = (...args: unknown[]) => {
   consoleError(...args)
 }
 
+// 宿主会给面板套 .mas-plugin-root[data-plugin-id]，面板样式都按根作用域写，
+// 预览必须还原这层容器，否则截图里所有样式都会"消失"。
+const host = document.querySelector('#app') as HTMLElement
+host.className = 'mas-plugin-root'
+host.dataset.pluginId = 'bettergi_adapter'
+host.innerHTML = ''
+const mountPoint = document.createElement('div')
+host.appendChild(mountPoint)
+
 createApp({ render: () => h(UserPanel, { panel: createPanel() }) })
   .use(Antd)
-  .mount('#app')
+  .mount(mountPoint)
 
 /**
  * 场景脚本：headless 截图不能交互，挂载后按 `?scene=` 自动点到位。
