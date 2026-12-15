@@ -2003,8 +2003,11 @@ class AutoProxyTask(AutoProxyWorker):
                 await self.log_monitor.stop()
         await self.kill_managed_process()
 
-        # 任务结束后关闭原神游戏进程（Game.CloseOnFinish）
-        await self._close_game()
+        # 关闭游戏可能撞上客户端自行退出；运行结果仍须保存。
+        try:
+            await self._close_game()
+        except Exception as error:
+            logger.opt(exception=True).warning(f"关闭游戏失败: {error}")
 
         # 写入历史记录（对齐 General/SRC/MaaEnd/Okww 行为）
         await self.run_user_scripts_after()
