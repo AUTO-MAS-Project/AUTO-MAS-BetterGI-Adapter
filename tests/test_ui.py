@@ -238,9 +238,15 @@ def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):
 
 
 def test_panel_editor_locales_share_one_key_set():
-    """三语种的 `panel.editor.*` 键集必须一致：少一条，界面上就会直接显示原始 key。"""
+    """各语种的 `panel.editor.*` 键集必须一致：少一条，界面上就会直接显示原始 key。
+
+    按 i18n 目录里**实际存在的**语种文件对齐，而不是写死三语种——新增语种时
+    漏翻译会被这里挡住。
+    """
 
     prefix = "plugins.bettergi_adapter.panel.editor."
+    locales = sorted(path.stem for path in (PACKAGE / "i18n").glob("*.json"))
+    assert {"zh-CN", "en-US", "ja-JP"} <= set(locales)
     key_sets = {
         locale: {
             key
@@ -249,7 +255,7 @@ def test_panel_editor_locales_share_one_key_set():
             )
             if key.startswith(prefix)
         }
-        for locale in LOCALES
+        for locale in locales
     }
     base = key_sets["zh-CN"]
     assert base, "词表里没有任何 panel.editor 键"
