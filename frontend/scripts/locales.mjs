@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 三语种词条一致性：`src/bettergi_adapter/i18n/*.json` 的三个文件必须有同一批键。
+ * 词条一致性：`src/bettergi_adapter/i18n/*.json` 的全部语种文件必须有同一批键。
  * 与 pytest 里的 `test_panel_editor_locales_share_one_key_set` 同口径，
  * 放在前端闸门里是因为 CI 的前端任务不装 Python。
  */
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const i18nDir = resolve(here, '../../src/bettergi_adapter/i18n')
-const LOCALES = ['zh-CN', 'en-US', 'ja-JP']
+const LOCALES = ['zh-CN', 'en-US', 'ja-JP', 'zh-TW', 'de-DE', 'sv-SE']
 
 const tables = new Map()
 for (const locale of LOCALES) {

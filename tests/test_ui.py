@@ -26,7 +26,7 @@ from bettergi_adapter.plugin import Plugin as Adapter
 PACKAGE = Path(bettergi_adapter.__file__).resolve().parent
 SOURCE = Path(__file__).resolve().parents[1]
 NAME = "bettergi_adapter"
-LOCALES = ("zh-CN", "en-US", "ja-JP")
+LOCALES = ("zh-CN", "en-US", "ja-JP", "zh-TW", "de-DE", "sv-SE")
 
 
 async def mount_frontend(monkeypatch):
