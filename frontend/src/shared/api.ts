@@ -1,11 +1,25 @@
-import type { PluginPanelContext } from '@auto-mas/host'
-import { onScopeDispose, shallowRef, watch } from 'vue'
+import type {
+  PluginPanelConfig,
+  PluginPanelContext,
+  PluginPanelFields,
+} from '@auto-mas/host'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 type Method = 'GET' | 'POST'
 
 export type Option = { label: string; value: string }
 export type Domain = { name: string; region: string; category: string; rewards: string[] }
-type AccountContext = { rootConfigured: boolean; gamePath: string }
+type AccountContext = {
+  base?: string
+  owner?: string
+  /** shared 来源时托管共享配置的任务字段（账号页据此投影） */
+  shared?: Record<string, unknown> | null
+  /** 使用共享配置的账号数（含当前账号） */
+  sharedAccounts?: number
+  rootConfigured: boolean
+  gamePath: string
+  plan?: string
+}
 
 export class RequestError extends Error {
   constructor(public code: number, message: string) {
@@ -44,6 +58,30 @@ export function useBetterGiAccount(panel: PluginPanelContext, report: (cause: un
     return request<T>('POST', `/bettergi/${path}`, { ...ids(), ...fields })
   }
 
+  /** 当前配置来源（三态）；优先取服务端上下文（来源切换后立即生效）。 */
+  const base = computed(() =>
+    String(context.value?.base ?? panel.values.value.Info?.Base ?? 'independent')
+  )
+  /** 是否使用托管级共享配置（任务字段写托管 `Shared` 段、副本落 `Default`）。 */
+  const isShared = computed(() => base.value === 'shared')
+  /** 使用共享配置的账号数（含当前账号；上下文未加载时按 1 计）。 */
+  const sharedAccountCount = computed(() => Number(context.value?.sharedAccounts ?? 1))
+
+  /**
+   * 任务字段的有效视图：shared 来源用托管 `Shared` 覆盖 `OneDragon`，
+   * 其余来源直接返回本账号配置。页面里所有 `*.OneDragon.*` 读取都应走它，
+   * 否则共享账号会看到自己切来源前遗留的独立字段。
+   */
+  const values = computed<PluginPanelConfig>(() => {
+    const current = panel.values.value
+    if (!isShared.value) return current
+    const shared = (context.value?.shared ?? {}) as PluginPanelFields
+    return {
+      ...current,
+      OneDragon: { ...(current.OneDragon ?? {}), ...shared },
+    }
+  })
+
   async function reloadContext() {
     const version = ++contextVersion
     try {
@@ -56,5 +94,17 @@ export function useBetterGiAccount(panel: PluginPanelContext, report: (cause: un
 
   watch(panel.configRevision, () => void reloadContext().catch(report))
   onScopeDispose(() => { contextVersion++ })
-  return { context, ids, editorPath, request, get, post, reloadContext }
+  return {
+    context,
+    ids,
+    editorPath,
+    request,
+    get,
+    post,
+    base,
+    isShared,
+    sharedAccountCount,
+    values,
+    reloadContext,
+  }
 }

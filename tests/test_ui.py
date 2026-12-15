@@ -26,7 +26,7 @@ from bettergi_adapter.plugin import Plugin as Adapter
 PACKAGE = Path(bettergi_adapter.__file__).resolve().parent
 SOURCE = Path(__file__).resolve().parents[1]
 NAME = "bettergi_adapter"
-LOCALES = ("zh-CN", "en-US", "ja-JP")
+LOCALES = ("zh-CN", "en-US", "ja-JP", "zh-TW", "de-DE", "sv-SE")
 
 
 async def mount_frontend(monkeypatch):
@@ -170,6 +170,9 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         context = await client.get(editor, headers=headers)
         assert context.json() == {
             "base": "independent",
+            "owner": user_id,
+            "shared": None,
+            "sharedAccounts": 0,
             "rootConfigured": True,
             "gamePath": "",
             "plan": "",
@@ -198,6 +201,52 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         )
         assert reloaded.json()["data"]["DomainName"] == "测试秘境"
 
+        boss_settings = {
+            **ids,
+            "configName": "MAS独立配置",
+            "groupName": "自动首领讨伐",
+        }
+        result = await client.post(
+            f"{prefix}/bettergi/one-dragon/settings",
+            headers=headers,
+            json={
+                **boss_settings,
+                "settings": {
+                    "AutoBossSpecifyRunCount": True,
+                    "AutoBossTotalRunCountLimit": 5,
+                },
+            },
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        boss_step = next(
+            step
+            for step in json.loads(user.OneDragon.Plan)["steps"]
+            if step["name"] == "自动首领讨伐"
+        )
+        user.OneDragon.BossClaimCounts = json.dumps({boss_step["uid"]: 2})
+        await user.commit()
+
+        claim = await client.get(
+            f"{prefix}/bettergi/one-dragon/boss-claim-count",
+            params={**ids, "groupName": "自动首领讨伐"},
+            headers=headers,
+        )
+        assert claim.json()["count"] == 2
+        assert claim.json()["limit"] == 5
+
+        result = await client.post(
+            f"{prefix}/bettergi/one-dragon/boss-claim-count/reset",
+            headers=headers,
+            json={**ids, "groupName": "自动首领讨伐"},
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        claim = await client.get(
+            f"{prefix}/bettergi/one-dragon/boss-claim-count",
+            params={**ids, "groupName": "自动首领讨伐"},
+            headers=headers,
+        )
+        assert claim.json()["count"] == 0
+
         result = await client.post(
             "/api/scripts/user/update",
             json={**ids, "data": {"Info": {"Base": "native"}}},
@@ -205,6 +254,43 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         assert result.status_code == result.json()["code"] == 200, result.text
         assert user.Info.IfQuickConfig is False
         assert (await client.get(editor, headers=headers)).json()["base"] == "native"
+
+        # 共享来源：owner 切到 Default，任务字段读写走托管 Shared 段
+        result = await client.post(
+            "/api/scripts/user/update",
+            json={**ids, "data": {"Info": {"Base": "shared"}}},
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        assert user.Info.IfQuickConfig is True
+        context = (await client.get(editor, headers=headers)).json()
+        assert context["base"] == "shared"
+        assert context["owner"] == "Default"
+        assert context["shared"] is not None
+        assert context["sharedAccounts"] == 1
+
+        result = await client.post(
+            f"{prefix}/bettergi/one-dragon/shared-fields",
+            headers=headers,
+            json={**ids, "settings": {"Plan": '{"steps": []}'}},
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        assert script.Shared.Plan == '{"steps": []}'
+        got = await client.get(
+            f"{prefix}/bettergi/one-dragon/shared-fields", params=ids, headers=headers
+        )
+        assert got.json()["data"]["Plan"] == '{"steps": []}'
+
+        # 共享 → 独立：账号侧任务字段被共享配置覆盖
+        result = await client.post(
+            f"{prefix}/bettergi/one-dragon/copy-task-config",
+            headers=headers,
+            json=ids,
+        )
+        assert result.status_code == result.json()["code"] == 200, result.text
+        assert result.json()["source"] == "shared"
+        assert result.json()["target"] == "independent"
+        assert result.json()["fields"] == 11
+        assert user.OneDragon.Plan == '{"steps": []}'
 
 
 def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):

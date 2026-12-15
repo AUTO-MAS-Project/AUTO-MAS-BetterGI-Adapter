@@ -15,6 +15,8 @@ if _builtin is not None and _builtin.__module__.startswith("app."):
     )
 
 # 同一开发版本可能包含不同阶段的 SDK；加载业务模块前先确认它能完整接管。
+# 注意：不再检查 UserEntry.native_config_visibility —— 宿主统一配置框架重构已移除该
+# 辅助方法，本插件自行按 supported_modes 计算原生入口显隐（见 config._edit_native_visibility）。
 if not {"execution_session_check", "execution_session_prepare", "restore_pools"} <= {
     field.name for field in fields(ScriptTypeDecl)
 }:
