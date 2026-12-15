@@ -153,14 +153,22 @@ function settleWithin<T>(
 const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
   const startedAt = Date.now()
   // 离页尝试开始：冻结新编辑、停掉防抖，未发的写入不再接进保存链。
+  // 同一时间只允许一个保存入口：切组若正在进行，先等它收口再继续（其间的切组点击
+  // 会被 applySelection 退回，不会再发起第二笔 flushPending / POST）。
   settings.beginLeave()
   try {
-    // 落库必须整批结算完（含并发来源全部 allSettled）才允许进入确认：
-    // 只有到那时「放弃」才真的意味着没有写入还会随后落库。
-    const flushed = await settleWithin(
-      settings.flushPending(true),
+    const switched = await settleWithin(
+      waitSwitchIdle(),
       LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS
     )
+    if (!switched.done) {
+      props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
+      return false
+    }
+    // 落库必须整批结算完（含并发来源全部 allSettled）才允许进入确认：
+    // 只有到那时「放弃」才真的意味着没有写入还会随后落库。
+    const flushBudget = LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS - (Date.now() - startedAt)
+    const flushed = await settleWithin(settings.flushPending(true), flushBudget)
     if (!flushed.done) {
       props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
       return false
@@ -222,6 +230,12 @@ const switching = ref(false)
 const paneDisabled = computed(() => disabled.value || switching.value || settings.leaving.value)
 let switchQueued = false
 let selectionVersion = 0
+/** 正在进行的切组（含其 flush）收口后放行离页守卫，避免两条入口同时发起保存。 */
+let switchIdleWaiters: Array<() => void> = []
+function waitSwitchIdle(): Promise<void> {
+  if (!switching.value) return Promise.resolve()
+  return new Promise<void>(resolve => switchIdleWaiters.push(resolve))
+}
 
 async function applySelection(next: string, version: number): Promise<void> {
   if (revertingSelection.value) {
@@ -230,6 +244,14 @@ async function applySelection(next: string, version: number): Promise<void> {
   }
   if (switching.value) {
     switchQueued = true
+    return
+  }
+  if (settings.leaving.value) {
+    // 离页尝试期间保存入口归离页方：切组不发起新的 flushPending，选中行退回已绑定行。
+    if (bound.value) {
+      revertingSelection.value = true
+      queue.selectedUid.value = bound.value.uid
+    }
     return
   }
   if (next === appliedSettingsKey.value) return
@@ -265,6 +287,7 @@ async function applySelection(next: string, version: number): Promise<void> {
     if (bound.value?.kind === 'builtin') await settings.read()
   } finally {
     switching.value = false
+    for (const resolve of switchIdleWaiters.splice(0)) resolve()
     if (switchQueued) {
       switchQueued = false
       void applySelection(selectionKey.value, selectionVersion)
