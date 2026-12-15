@@ -682,8 +682,14 @@ def read_domain_catalog(script_id: str) -> tuple[str, list[dict[str, Any]]]:
 
 
 def read_auto_boss_catalog(script_id: str) -> tuple[str, list[dict[str, str]]]:
+    """首领候选不依赖安装目录：未配置时由扫描函数回落内置清单。
+
+    路径资产只是增强项；旧行为允许先选首领、之后才配置目录，所以这里不能走
+    ``_bettergi_root`` 的「必须先设置目录」校验。
+    """
+
     script_config = _bettergi_script_config(script_id)
-    root = _bettergi_root(script_config)
+    root = script_config.Info.RootPath
     from bettergi_adapter.tools import one_dragon
 
     return one_dragon.scan_auto_boss_catalog(root)

@@ -451,6 +451,7 @@ watch(
 
 let optionsVersion = 0
 let configsVersion = 0
+let bossesVersion = 0
 
 async function loadOptions() {
   const version = ++optionsVersion
@@ -460,15 +461,32 @@ async function loadOptions() {
   const results = await Promise.allSettled([
     get<{ data: Option[] }>('strategies'),
     get<{ data: Domain[] }>('domain-catalog'),
-    get<{ data: Boss[] }>('boss-catalog'),
   ])
   if (version !== optionsVersion || revision !== configRevision.value) return
-  const [strategyResult, domainResult, bossResult] = results
+  const [strategyResult, domainResult] = results
   if (strategyResult.status === 'fulfilled') strategies.value = strategyResult.value.data
   if (domainResult.status === 'fulfilled') domains.value = domainResult.value.data
-  if (bossResult.status === 'fulfilled') bosses.value = bossResult.value.data
   const failure = results.find(result => result.status === 'rejected')
   if (failure?.status === 'rejected') assetError.value = String(failure.reason)
+}
+
+/**
+ * 首领候选单独请求：后端在未配置安装目录时回落内置清单，
+ * 不能跟策略/秘境一起被 rootConfigured 的前置判断挡住（旧版允许先选首领再配目录）。
+ */
+async function loadBossCatalog() {
+  const version = ++bossesVersion
+  const revision = configRevision.value
+  try {
+    const result = await get<{ data: Boss[] }>('boss-catalog')
+    if (version === bossesVersion && revision === configRevision.value) {
+      bosses.value = result.data ?? []
+    }
+  } catch (cause) {
+    if (version === bossesVersion && revision === configRevision.value) {
+      assetError.value = String(cause)
+    }
+  }
 }
 
 /** 一条龙配置名候选：下拉展开时按需拉取（与 v5.10.0-beta.1 同语义）。 */
@@ -490,12 +508,14 @@ onScopeDispose(() => {
   offBeforeLeave?.()
   optionsVersion++
   configsVersion++
+  bossesVersion++
 })
 
 onMounted(async () => {
   await runOperation(async () => {
     await reloadContext()
     await loadOptions()
+    await loadBossCatalog()
   })
   await loadOneDragonConfigs()
   ready.value = true
@@ -513,12 +533,17 @@ watch(
     if (!ready.value) return
     void runOperation(async () => {
       await loadOptions()
+      await loadBossCatalog()
       await loadOneDragonConfigs()
     })
   }
 )
 
-const retryOptions = () => void runOperation(loadOptions)
+const retryOptions = () =>
+  void runOperation(async () => {
+    await loadOptions()
+    await loadBossCatalog()
+  })
 
 function commitDailyRewardParty() {
   const current = String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')

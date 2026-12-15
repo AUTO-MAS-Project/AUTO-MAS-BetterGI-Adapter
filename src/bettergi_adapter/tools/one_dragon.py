@@ -944,7 +944,7 @@ def _auto_boss_name_from_asset(file_name: str) -> str | None:
     return None
 
 
-def scan_auto_boss_catalog(root: Path) -> tuple[str, list[dict[str, str]]]:
+def scan_auto_boss_catalog(root: Path | None) -> tuple[str, list[dict[str, str]]]:
     """扫描自动首领讨伐的可选首领，返回 ``(来源说明, 首领列表)``。
 
     **以 ``GameTask/AutoBoss/Assets/Pathing`` 的资产文件名为权威来源**：BetterGI 的
@@ -954,20 +954,20 @@ def scan_auto_boss_catalog(root: Path) -> tuple[str, list[dict[str, str]]]:
     手工同步首领表。
 
     返回项结构 ``{name, region}``；地区按 :data:`_AUTO_BOSS_REGIONS` 的顺序分组输出。
-    路径目录缺失（BetterGI 未安装/版本过旧）或一个都没认出来时，回落为该表的全量清单，
-    避免「选择首领」整个空掉；此时来源说明为空字符串。
+    路径目录缺失（BetterGI 未安装/版本过旧）、安装目录尚未配置或一个都没认出来时，
+    回落为该表的全量清单，避免「选择首领」整个空掉；此时来源说明为空字符串。
 
     Args:
-        root: BetterGI 根目录。
+        root: BetterGI 根目录；尚未配置时为 ``None``。
 
     Returns:
         ``(路径目录绝对路径 或 "", [{name, region}, ...])``。
     """
     region_index = _auto_boss_region_index()
-    pathing_dir = root / _AUTO_BOSS_PATHING_REL_DIR
+    pathing_dir = root / _AUTO_BOSS_PATHING_REL_DIR if root is not None else None
     found: set[str] = set()
     skipped: list[str] = []
-    if pathing_dir.is_dir():
+    if pathing_dir is not None and pathing_dir.is_dir():
         for entry in pathing_dir.iterdir():
             if not entry.is_file():
                 continue
@@ -997,7 +997,7 @@ def scan_auto_boss_catalog(root: Path) -> tuple[str, list[dict[str, str]]]:
         {"name": name, "region": _AUTO_BOSS_UNGROUPED_REGION}
         for name in sorted(found - set(region_index))
     )
-    return str(pathing_dir), items
+    return str(pathing_dir) if pathing_dir is not None else "", items
 
 
 def resolve_script_dirs(root: Path) -> dict[str, str]:

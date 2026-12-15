@@ -85,3 +85,25 @@ def test_scan_falls_back_when_every_asset_suffix_is_unknown(tmp_path):
 
     assert source == ""
     assert [item["name"] for item in items] == _builtin_names()
+
+
+def test_scan_falls_back_to_builtin_list_without_root():
+    source, items = one_dragon.scan_auto_boss_catalog(None)
+
+    assert source == ""
+    assert [item["name"] for item in items] == _builtin_names()
+    assert all(item["region"] for item in items)
+
+
+def test_read_auto_boss_catalog_falls_back_when_root_unset(monkeypatch):
+    from types import SimpleNamespace
+
+    from bettergi_adapter import api_service
+
+    script_config = SimpleNamespace(Info=SimpleNamespace(RootPath=None))
+    monkeypatch.setattr(api_service, "_bettergi_script_config", lambda _sid: script_config)
+
+    source, items = api_service.read_auto_boss_catalog("script-id")
+
+    assert source == ""
+    assert [item["name"] for item in items] == _builtin_names()
