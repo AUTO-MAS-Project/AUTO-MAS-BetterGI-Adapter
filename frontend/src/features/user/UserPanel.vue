@@ -9,7 +9,7 @@ import {
 import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
 import { FieldLabelWithHint, NoData, SectionCard } from '@auto-mas/ui'
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
-import { useBetterGiAccount, type Domain, type Option } from '../../shared/api'
+import { useBetterGiAccount, type Boss, type Domain, type Option } from '../../shared/api'
 import {
   assertSaved,
   configChanges,
@@ -70,6 +70,7 @@ function saveTask(fields: Record<string, Value>) {
 const ready = ref(false)
 const strategies = ref<Option[]>([])
 const domains = ref<Domain[]>([])
+const bosses = ref<Boss[]>([])
 const oneDragonConfigs = ref<Option[]>([])
 const assetError = ref('')
 const dailyRewardPartyDraft = ref(
@@ -450,6 +451,7 @@ watch(
 
 let optionsVersion = 0
 let configsVersion = 0
+let bossesVersion = 0
 
 async function loadOptions() {
   const version = ++optionsVersion
@@ -466,6 +468,25 @@ async function loadOptions() {
   if (domainResult.status === 'fulfilled') domains.value = domainResult.value.data
   const failure = results.find(result => result.status === 'rejected')
   if (failure?.status === 'rejected') assetError.value = String(failure.reason)
+}
+
+/**
+ * 首领候选单独请求：后端在未配置安装目录时回落内置清单，
+ * 不能跟策略/秘境一起被 rootConfigured 的前置判断挡住（旧版允许先选首领再配目录）。
+ */
+async function loadBossCatalog() {
+  const version = ++bossesVersion
+  const revision = configRevision.value
+  try {
+    const result = await get<{ data: Boss[] }>('boss-catalog')
+    if (version === bossesVersion && revision === configRevision.value) {
+      bosses.value = result.data ?? []
+    }
+  } catch (cause) {
+    if (version === bossesVersion && revision === configRevision.value) {
+      assetError.value = String(cause)
+    }
+  }
 }
 
 /** 一条龙配置名候选：下拉展开时按需拉取（与 v5.10.0-beta.1 同语义）。 */
@@ -487,12 +508,14 @@ onScopeDispose(() => {
   offBeforeLeave?.()
   optionsVersion++
   configsVersion++
+  bossesVersion++
 })
 
 onMounted(async () => {
   await runOperation(async () => {
     await reloadContext()
     await loadOptions()
+    await loadBossCatalog()
   })
   await loadOneDragonConfigs()
   ready.value = true
@@ -510,12 +533,17 @@ watch(
     if (!ready.value) return
     void runOperation(async () => {
       await loadOptions()
+      await loadBossCatalog()
       await loadOneDragonConfigs()
     })
   }
 )
 
-const retryOptions = () => void runOperation(loadOptions)
+const retryOptions = () =>
+  void runOperation(async () => {
+    await loadOptions()
+    await loadBossCatalog()
+  })
 
 function commitDailyRewardParty() {
   const current = String(editor.values.value.OneDragon?.DailyRewardPartyName ?? '')
@@ -871,6 +899,7 @@ function removeRows(rows: Entry[]) {
                       :instance="queue.groupName(bound)"
                       :strategies="strategies"
                       :domains="domains"
+                      :bosses="bosses"
                       :disabled="paneDisabled"
                       :t="t"
                       :settings="settings"
@@ -903,6 +932,7 @@ function removeRows(rows: Entry[]) {
         :editor="editor"
         :strategies="strategies"
         :domains="domains"
+        :bosses="bosses"
         :disabled="disabled"
         :t="t"
         :open-target="catalogs.openTarget"
@@ -952,6 +982,7 @@ function removeRows(rows: Entry[]) {
         :instance="queue.groupName(bound)"
         :strategies="strategies"
         :domains="domains"
+        :bosses="bosses"
         :disabled="paneDisabled"
         :t="t"
         :settings="settings"

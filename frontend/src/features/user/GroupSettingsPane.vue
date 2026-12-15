@@ -3,10 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { FullscreenOutlined, QuestionCircleOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { ConfirmActionButton, NoData } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
-import type { Domain, Option } from '../../shared/api'
+import type { Boss, Domain, Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
 import {
-  AUTO_BOSS_CATALOG,
   BUILTIN_GROUP_SETTING_SECTIONS,
   type DragonSettingField,
   type DragonSettingSection,
@@ -28,6 +27,8 @@ const props = defineProps<{
   instance: string
   strategies: Option[]
   domains: Domain[]
+  /** 自动首领讨伐的候选首领（后端扫描 BGI 路径资产得出，新增首领无需改前端） */
+  bosses: Boss[]
   disabled: boolean
   t: (key: string) => string
   /** 页面级共享的设置状态（放大弹窗与内联面板共用一份草稿）；缺省则本组件自建 */
@@ -174,11 +175,17 @@ function toggleSection(section: DragonSettingSection, checked: boolean) {
   write(field, field.invert ? !checked : checked)
 }
 
-const bossOptions = AUTO_BOSS_CATALOG.map(item => ({ value: item.name, label: item.label }))
+/** 首领候选：存名字、显示「名-地区」（与 BGI AutoBossName 语义一致）。 */
+const bossOptions = computed<Option[]>(() =>
+  props.bosses.map(item => ({
+    value: item.name,
+    label: [item.name, item.region].filter(Boolean).join('-'),
+  }))
+)
 
 function options(field: DragonSettingField): Option[] {
   if (field.type === 'strategy') return props.strategies
-  if (field.type === 'boss') return bossOptions
+  if (field.type === 'boss') return bossOptions.value
   return field.options ?? []
 }
 
@@ -276,11 +283,14 @@ const pickerIsBoss = computed(() => pickerField.value?.type === 'boss')
 const pickerCurrent = computed(() =>
   pickerField.value ? String(fieldValue(pickerField.value) ?? '') : ''
 )
-const bossRegions = computed(() => [...new Set(AUTO_BOSS_CATALOG.map(item => item.region))])
+const bossRegions = computed(() => [...new Set(props.bosses.map(item => item.region))])
 const bossesInRegion = computed(() =>
-  AUTO_BOSS_CATALOG.filter(item => !bossRegion.value || item.region === bossRegion.value).map(
-    item => ({ value: item.name, label: item.label })
-  )
+  props.bosses
+    .filter(item => !bossRegion.value || item.region === bossRegion.value)
+    .map(item => ({
+      value: item.name,
+      label: [item.name, item.region].filter(Boolean).join('-'),
+    }))
 )
 
 function openPicker(field: DragonSettingField) {
@@ -291,7 +301,7 @@ function openPicker(field: DragonSettingField) {
   }
   pickerField.value = field
   bossRegion.value =
-    AUTO_BOSS_CATALOG.find(item => item.name === String(fieldValue(field) ?? ''))?.region ?? ''
+    props.bosses.find(item => item.name === String(fieldValue(field) ?? ''))?.region ?? ''
   pickerOpen.value = true
 }
 
@@ -579,6 +589,7 @@ async function refresh() {
                 :editor="editor"
                 :field="field"
                 :value="fieldValue(field)"
+                :options="options(field)"
                 :disabled="disabled || !sectionEnabled(section) || locked(field)"
                 @change="write(field, $event)"
               @pick="openPicker(field)"
