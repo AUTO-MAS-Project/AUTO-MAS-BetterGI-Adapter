@@ -21,6 +21,17 @@ Homepage = "https://auto-mas.top"
 Repository = "https://github.com/AUTO-MAS-Project/AUTO-MAS-BetterGI-Adapter"
 Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-BetterGI-Adapter/issues"
 
+# 开发与测试依赖（PEP 735）。与 CI 的 `.github/workflows/python-tests.yml` 保持一致：
+# 测试跑在宿主 checkout 上（conftest 把 AUTO_MAS_HOST_SOURCE 前置进 sys.path），
+# 而 `test_wheel_contains_ui_and_locales` 需要 setuptools 的 build_meta 现场打一个 wheel。
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+    "pytest-asyncio==1.4.0",
+    "ruff==0.16.8",
+    "setuptools>=77",
+    "wheel",
+]
 [tool.setuptools.packages.find]
 where = ["src"]
 

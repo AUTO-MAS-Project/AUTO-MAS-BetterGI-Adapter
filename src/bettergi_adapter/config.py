@@ -73,7 +73,12 @@ class BetterGIUserConfig(UserEntry):
 
     @ui_visibility("action.edit_native")
     def _edit_native_visibility(self) -> UiVisibility:
-        return self.native_config_visibility()
+        # 宿主新版 SDK 移除了 UserEntry.native_config_visibility 与原生配置操作，
+        # 旧宿主仍会拿旧 helper 查询该操作的显隐；两处都兼容。
+        checker = getattr(self, "native_config_visibility", None)
+        if callable(checker):
+            return checker()
+        return UiVisibility.SHOW
 
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""

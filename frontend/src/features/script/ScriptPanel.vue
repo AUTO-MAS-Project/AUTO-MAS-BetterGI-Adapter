@@ -94,8 +94,16 @@ function commitName() {
 async function pickRoot() {
   const picked = await pickPath({ mode: 'folder', defaultPath: pathDraft.value || undefined })
   if (!picked.path) return
-  pathDraft.value = picked.path
-  commit('Info', { RootPath: picked.path })
+  const next = picked.path
+  pathDraft.value = next
+  // 「目录里有没有 BetterGI.exe」由配置层校验（config.py 的 validate_root_path），
+  // 不通过时保存会失败；此时把草稿退回已存值，避免界面显示一条未生效的路径。
+  let saved = false
+  await runOperation(async () => {
+    assertSaved(await panel.saveConfig(configChanges('Info', { RootPath: next })))
+    saved = true
+  })
+  if (!saved) pathDraft.value = String(config.value.Info?.RootPath ?? '')
 }
 </script>
 
