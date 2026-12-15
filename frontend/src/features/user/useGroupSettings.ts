@@ -80,6 +80,12 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
    * 同一个面板可能因此看到不同的 `instance`；落库必须写回编辑时的那个键。
    */
   let pendingInstance: string | undefined
+  /**
+   * 各来源最后一次「确定已保存」的值（读回或成功提交的快照）。
+   * 用户选择放弃草稿时用它把展示值退回去：否则被放弃的 A 还留在内存里，宿主若随后
+   * 取消离页、用户再改同一来源的 B，整份来源设置会把 A 一起写回去（「放弃」复活）。
+   */
+  let committed: Partial<Record<GroupSettingsSource, Settings>> = {}
 
   /** 当前组需要的来源，按字段的 `source` 推导，避免无谓请求。 */
   const sources = computed<GroupSettingsSource[]>(() => [
@@ -113,6 +119,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       timer = undefined
     }
     pendingInstance = undefined
+    committed = {}
     readVersion++
     store.value = {}
     dirty.value = {}
@@ -145,6 +152,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       const merged = { ...store.value }
       // 脏来源保持草稿：服务端值可能落后于用户正在编辑的内容
       for (const [source, value] of loaded) {
+        committed[source] = value
         if (!dirty.value[source]) merged[source] = value
       }
       store.value = merged
@@ -231,6 +239,8 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
           const item = batch[index]
           if (outcome.status === 'fulfilled') {
             saved.push(item.source)
+            // 这一份已经确认落库：记成下一次「放弃」要退回的目标
+            committed[item.source] = item.snapshot
             // 提交期间又被改过（引用变了）就保留脏标记，等下一轮再提交
             if (store.value[item.source] === item.snapshot) next[item.source] = false
           } else {
@@ -293,6 +303,14 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     }
     pendingInstance = undefined
     epoch++
+    // 展示值退回到最后一次确定已保存的状态：被放弃的修改不能留在内存里，
+    // 否则宿主随后取消离页、用户再改同一来源的另一项时，整份来源设置会把它一起写回。
+    const reverted = { ...store.value }
+    for (const source of dirtySources()) {
+      if (committed[source] === undefined) delete reverted[source]
+      else reverted[source] = { ...committed[source] }
+    }
+    store.value = reverted
     dirty.value = {}
   }
 
