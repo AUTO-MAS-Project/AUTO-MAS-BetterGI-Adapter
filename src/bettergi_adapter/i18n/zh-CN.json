@@ -46,6 +46,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiBattleStrategy": "通用战斗策略",
   "plugins.bettergi_adapter.panel.editor.bettergiSettingsSwitchBlocked": "保存失败，已留在当前组（草稿仍在）；请检查网络后重试",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedTitle": "保存失败，仍有未保存的更改",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeaveTimeoutBlocked": "保存未在时限内完成，已留在当前页面（草稿仍在）；请检查网络后重试或稍后再离开",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeavePartialSaveMessage": "部分设置已保存，但仍有修改未保存。离开会丢失未保存的部分；可以留下重试，或放弃未保存的更改并离开。",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedMessage": "离开会丢失这次修改。可以留下重试，或放弃未保存的更改并离开。",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveDiscard": "放弃未保存的更改并离开",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveRetry": "留下重试",

@@ -17,7 +17,9 @@ import { pathingDisplayName, type Entry } from '../../shared/queue'
 import type { Catalogs, PathingTreeNode } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
 import AddGroupModal from './AddGroupModal.vue'
-import { pluginPopupContainer } from '../../shared/popup'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 type Project = {
   name?: string

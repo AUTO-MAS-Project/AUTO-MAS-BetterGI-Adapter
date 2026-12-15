@@ -23,6 +23,13 @@ const AUTOSAVE_MS = 400
 
 type Settings = Record<string, Value>
 
+/** 一批保存的按来源结果：成功来源已清脏，失败来源保留脏标记与草稿。 */
+export type GroupSettingsBatchResult = {
+  ok: boolean
+  saved: GroupSettingsSource[]
+  failed: GroupSettingsSource[]
+}
+
 export type GroupSettingsOptions = {
   /** 内置组基名（决定渲染哪套字段） */
   group: () => string
@@ -55,7 +62,11 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
   let readVersion = 0
   let editVersion = 0
   let timer: ReturnType<typeof setTimeout> | undefined
-  let chain: Promise<boolean> = Promise.resolve(true)
+  let chain: Promise<GroupSettingsBatchResult> = Promise.resolve({
+    ok: true,
+    saved: [],
+    failed: [],
+  })
   /**
    * 排下这次防抖时该行实例的步骤名。
    * 步骤名依赖「同组行里 uid 最小者」——删掉首实例会让另一个实例继承基名，
@@ -158,18 +169,27 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     schedule()
   }
 
-  /** 只提交脏来源；成功后按「引用是否变过」决定清不清脏标记。 */
-  function save(instance = pendingInstance ?? options.instance()): Promise<boolean> {
+  /**
+   * 只提交脏来源，**按来源**等待各自结算后再清脏。
+   *
+   * 一批里多个来源（一条龙 + 全局秘境/幽境）是并发发出的：用 `Promise.all` 会让第一笔
+   * 失败就提前 reject，而另一笔仍在途——调用方此时以为「这批失败了」，用户点「放弃」
+   * 也挡不住那笔随后落库。这里一律 `allSettled`，等这一批全部有结果：成功的按引用
+   * 是否变过清脏，失败的留着脏标记与草稿并上报。
+   */
+  function save(
+    instance = pendingInstance ?? options.instance()
+  ): Promise<GroupSettingsBatchResult> {
     const pending = dirtySources()
-    if (!pending.length) return chain
+    if (!pending.length) return Promise.resolve({ ok: true, saved: [], failed: [] })
     const batch = pending.map(source => ({
       source,
       instance,
       snapshot: store.value[source] ?? {},
     }))
     chain = chain
-      .then(async () => {
-        await Promise.all(
+      .then(async (): Promise<GroupSettingsBatchResult> => {
+        const settled = await Promise.allSettled(
           batch.map(item =>
             post(GROUP_SETTINGS_ENDPOINTS[item.source], {
               configName,
@@ -179,40 +199,52 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
           )
         )
         const next = { ...dirty.value }
-        for (const item of batch) {
-          // 提交期间又被改过（引用变了）就保留脏标记，等下一轮再提交
-          if (store.value[item.source] === item.snapshot) next[item.source] = false
-        }
+        const saved: GroupSettingsSource[] = []
+        const failed: GroupSettingsSource[] = []
+        settled.forEach((outcome, index) => {
+          const item = batch[index]
+          if (outcome.status === 'fulfilled') {
+            saved.push(item.source)
+            // 提交期间又被改过（引用变了）就保留脏标记，等下一轮再提交
+            if (store.value[item.source] === item.snapshot) next[item.source] = false
+          } else {
+            failed.push(item.source)
+            report(outcome.reason)
+          }
+        })
         dirty.value = next
-        return true
+        return { ok: failed.length === 0, saved, failed }
       })
       .catch(cause => {
         report(cause)
-        return false
+        return { ok: false, saved: [], failed: batch.map(item => item.source) }
       })
     return chain
   }
 
   /**
-   * 冲刷未决改动：清掉防抖定时器后立即落库。
+   * 冲刷未决改动：清掉防抖定时器后立即落库，返回按来源的结果。
    * `allDirty=true` 时会一直提交到不再脏（失败即停，避免死循环）——
    * 用于切组 / 离开页面这类"必须把编辑落下去"的时机。
    */
-  async function flushPending(allDirty = false): Promise<boolean> {
+  async function flushPending(allDirty = false): Promise<GroupSettingsBatchResult> {
     if (timer) {
       clearTimeout(timer)
       timer = undefined
     }
     // 没有未决改动就是成功：不能把上一轮失败的 chain 当成这次 flush 的结果
     // （否则切组会被误判为保存失败、白白退回原组）。
-    if (!dirtySources().length) return true
-    if (!allDirty) return save()
-    let ok = true
-    while (dirtySources().length) {
-      ok = await save()
-      if (!ok) break
+    const saved = new Set<GroupSettingsSource>()
+    let result: GroupSettingsBatchResult = { ok: true, saved: [], failed: [] }
+    if (!dirtySources().length) return result
+    result = await save()
+    for (const source of result.saved) saved.add(source)
+    if (!allDirty || !result.ok) return { ...result, saved: [...saved] }
+    while (result.ok && dirtySources().length) {
+      result = await save()
+      for (const source of result.saved) saved.add(source)
     }
-    return ok
+    return { ...result, saved: [...saved] }
   }
 
   /**

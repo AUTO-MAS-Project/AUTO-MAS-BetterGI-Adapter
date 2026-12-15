@@ -31,7 +31,9 @@ import {
   BUILTIN_GROUP_SETTING_SECTIONS,
   type DragonSettingField,
 } from '../../shared/groupSettingsSchema'
-import { pluginPopupContainer } from '../../shared/popup'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 /**
  * 账号编辑整页：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
@@ -107,24 +109,83 @@ const settings = useGroupSettings(editor, {
  * 异步补交发不出去。这里向宿主注册离页守卫，先等未决草稿落库；失败时让用户明确选
  * 「留下重试」或「放弃未保存的更改并离开」，只有后者才允许丢弃本地编辑。
  * 宿主未接入该能力时保持原行为。
+ *
+ * 宿主对一次离页/关窗里的所有插件守卫共用一个 10 秒总预算；预算耗尽时宿主会关闭
+ * 本次守卫弹窗并**直接放行离开**。所以守卫里每一段等待都必须自己先于预算收口：
+ * 超时就返回 false 留在页面（草稿还在），绝不能把「超时」交给宿主变成未经确认的离开。
  */
+const LEAVE_GUARD_BUDGET_MS = 8_000
+const LEAVE_CONFIRM_RESERVE_MS = 1_000
+
+/** 在预算内等一段异步；到点还没结果就回报「未完成」，由调用方决定留在原页。 */
+function settleWithin<T>(
+  work: Promise<T>,
+  ms: number
+): Promise<{ done: true; value: T } | { done: false }> {
+  return new Promise(resolve => {
+    if (ms <= 0) {
+      resolve({ done: false })
+      return
+    }
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve({ done: false })
+    }, ms)
+    work.then(
+      value => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve({ done: true, value })
+      },
+      () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve({ done: false })
+      }
+    )
+  })
+}
+
 const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
-  if (await settings.flushPending(true)) return true
-  try {
-    const choice = await confirm({
+  const startedAt = Date.now()
+  // 落库必须整批结算完（含并发来源全部 allSettled）才允许进入确认：
+  // 只有到那时「放弃」才真的意味着没有写入还会随后落库。
+  const flushed = await settleWithin(
+    settings.flushPending(true),
+    LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS
+  )
+  if (!flushed.done) {
+    props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
+    return false
+  }
+  const outcome = flushed.value
+  if (outcome.ok) return true
+  const remaining = LEAVE_GUARD_BUDGET_MS - (Date.now() - startedAt)
+  const asked = await settleWithin(
+    confirm({
       title: t('bettergiLeaveSaveFailedTitle'),
-      message: t('bettergiLeaveSaveFailedMessage'),
+      message: t(
+        outcome.saved.length ? 'bettergiLeavePartialSaveMessage' : 'bettergiLeaveSaveFailedMessage'
+      ),
       confirmText: t('bettergiLeaveDiscard'),
       cancelText: t('bettergiLeaveRetry'),
       danger: true,
-    })
-    if (!choice.confirmed) return false
-    settings.discardPending()
-    return true
-  } catch (cause) {
-    report(cause)
+    }),
+    remaining
+  )
+  if (!asked.done) {
+    // 用户没在预算内作答：守卫先于宿主超时返回 false（留在原页），
+    // 宿主会随本次守卫收口关掉弹窗；已经落库的来源已清脏，剩下草稿仍可重试/再放弃。
+    props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
     return false
   }
+  if (!asked.value.confirmed) return false
+  settings.discardPending()
+  return true
 })
 
 /**
@@ -167,7 +228,7 @@ async function applySelection(next: string, version: number): Promise<void> {
     // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
     // 只有 flush 成功才允许 reset/换绑，绝不把未落库的修改带进下一组。
     const flushed = await settings.flushPending(true)
-    if (!flushed) {
+    if (!flushed.ok) {
       // 保存失败：草稿与脏标记必须留在原组。用户已经点回原组时不必再回退，
       // 但仍要提示保存失败（否则会被当成“切组没反应”）。
       if (version === selectionVersion) {

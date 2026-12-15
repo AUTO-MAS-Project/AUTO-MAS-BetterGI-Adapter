@@ -46,6 +46,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiBattleStrategy": "Battle strategy",
   "plugins.bettergi_adapter.panel.editor.bettergiSettingsSwitchBlocked": "Save failed — staying on the current group (draft kept). Check the network and retry.",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedTitle": "Save failed — unsaved changes remain",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeaveTimeoutBlocked": "The save did not finish in time — staying on the current page (draft kept). Check the network and retry, or leave later.",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeavePartialSaveMessage": "Some settings were saved, but other changes are still unsaved. Leaving will discard the unsaved part — stay and retry, or discard the unsaved changes and leave.",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedMessage": "Leaving now will discard these edits. Stay to retry, or discard the unsaved changes and leave.",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveDiscard": "Discard unsaved changes and leave",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveRetry": "Stay and retry",

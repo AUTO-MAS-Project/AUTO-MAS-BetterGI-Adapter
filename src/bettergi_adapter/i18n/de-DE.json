@@ -441,6 +441,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveRetry": "Bleiben und erneut versuchen",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedMessage": "Beim Verlassen gehen diese Änderungen verloren. Sie können bleiben und erneut versuchen oder die ungespeicherten Änderungen verwerfen und gehen.",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedTitle": "Speichern fehlgeschlagen – ungespeicherte Änderungen bleiben",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeaveTimeoutBlocked": "Das Speichern wurde nicht rechtzeitig abgeschlossen – Sie bleiben auf der aktuellen Seite (Entwurf bleibt erhalten). Prüfen Sie das Netzwerk und versuchen Sie es erneut oder verlassen Sie die Seite später.",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeavePartialSaveMessage": "Einige Einstellungen wurden gespeichert, andere Änderungen sind noch nicht gespeichert. Beim Verlassen geht der ungespeicherte Teil verloren – bleiben und erneut versuchen oder die ungespeicherten Änderungen verwerfen und verlassen.",
   "plugins.bettergi_adapter.panel.editor.bettergiMultiDisable": "Deaktivieren",
   "plugins.bettergi_adapter.panel.editor.bettergiMultiEnable": "Aktivieren",
   "plugins.bettergi_adapter.panel.editor.bettergiMultiRemove": "Entfernen",

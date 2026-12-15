@@ -21,7 +21,9 @@ import {
 import { move, parseList } from '../../shared/queue'
 import type { OpenTarget } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
-import { pluginPopupContainer } from '../../shared/popup'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 type Scene = 'domain' | 'leyline' | 'boss'
 type Condition = Record<string, string>

@@ -441,6 +441,8 @@
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveRetry": "留下重試",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedMessage": "離開會遺失這次修改。可以留下重試，或放棄未儲存的變更並離開。",
   "plugins.bettergi_adapter.panel.editor.bettergiLeaveSaveFailedTitle": "儲存失敗，仍有未儲存的變更",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeaveTimeoutBlocked": "儲存未在時限內完成，已留在目前頁面（草稿仍在）；請檢查網路後重試或稍後再離開",
+  "plugins.bettergi_adapter.panel.editor.bettergiLeavePartialSaveMessage": "部分設定已儲存，但仍有修改尚未儲存。離開會遺失未儲存的部分；可以留下重試，或放棄未儲存的變更並離開。",
   "plugins.bettergi_adapter.panel.editor.bettergiMultiDisable": "停用",
   "plugins.bettergi_adapter.panel.editor.bettergiMultiEnable": "啟用",
   "plugins.bettergi_adapter.panel.editor.bettergiMultiRemove": "移除",

@@ -46,6 +46,7 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
   const config = panel.values
 
   const editable = computed(() => config.value.Info?.Base !== 'native')
+  const planRaw = computed(() => String(config.value.OneDragon?.Plan ?? ''))
   const steps = computed(() => planSteps(config.value.OneDragon?.Plan))
   const groups = computed<string[]>(() => parseList<string>(config.value.OneDragon?.Groups))
   const customGroups = computed<Group[]>(() =>
@@ -55,12 +56,30 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
   let sequence = 0
 
   /**
-   * 战斗 4 项每实例启停的本地覆盖（行 uid → 启用）。
+   * 战斗 4 项每实例启停的本地覆盖（行 uid → 启用 + 写入时的 Plan 快照）。
+   *
    * Plan 才是真相源，但宿主 `panel.values` 要等一次往返才刷新，而目录快照加载完成
    * 之类的事件会立刻触发队列重建；覆盖表保证用户刚点下的状态不会在重建期间被旧
    * Plan 顶回去。按行 uid 索引：uid 在重建间稳定，改名/排序都不会串行。
+   *
+   * 覆盖**只活到这次写入被权威回读确认**为止：Plan 字符串一变（保存后的回读、备份
+   * 恢复、原生编辑回写…）或宿主配置修订号一变，就丢弃与当前快照不符的覆盖，绝不让
+   * 一次旧点击盖过后续回读——否则恢复备份把某行从关变回开时，页面还停在旧覆盖上。
    */
-  const planOverrides = ref<Map<number, boolean>>(new Map())
+  const planOverrides = ref<Map<number, { enabled: boolean; plan: string }>>(new Map())
+  const setPlanOverride = (uid: number, enabled: boolean) =>
+    planOverrides.value.set(uid, { enabled, plan: planRaw.value })
+  const dropPlanOverride = (uid: number) => planOverrides.value.delete(uid)
+  watch(planRaw, plan => {
+    if (!planOverrides.value.size) return
+    for (const [uid, item] of [...planOverrides.value]) {
+      if (item.plan !== plan) planOverrides.value.delete(uid)
+    }
+  })
+  watch(panel.configRevision, () => {
+    // 宿主的权威回读落地：所有旧覆盖都让位
+    if (planOverrides.value.size) planOverrides.value.clear()
+  })
 
   /** 落库条目 → 行实例：沿用已持久化 uid，缺失时才按自增序号补齐。 */
   function normalize(list: QueueRow[]): Entry[] {
@@ -173,7 +192,9 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
         // 存 enabled（persist 只写非内置），所以这里必须回读 Plan，否则刷新后恒为「开」。
         // 本地覆盖只在「点下 → Plan 回读」这段窗口内生效（宿主 values 往返才刷新）。
         const overridden = planOverrides.value.get(row.uid)
-        if (overridden !== undefined) return overridden
+        if (overridden !== undefined && overridden.plan === planRaw.value) {
+          return overridden.enabled
+        }
         const step = steps.value.find(item => item.name === groupName(row))
         return !step || step.enabled !== false
       }
@@ -240,19 +261,22 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
           : groups.value.filter(name => name !== row.name)
         if (COMBAT_GROUPS.has(row.name)) {
           // 先记本地覆盖再落库：Plan 回读之前宿主可能因目录/队列变化重建行实例，
-          // 覆盖表保证界面停在用户刚点下的状态；落库失败则回滚。
-          const previous = enabled(row)
-          planOverrides.value.set(row.uid, next)
+          // 覆盖表保证界面停在用户刚点下的状态；落库失败则回滚到权威值。
+          const previous = planOverrides.value.get(row.uid)
+          setPlanOverride(row.uid, next)
           try {
             await planStepsEnabled([{ name: groupName(row), enabled: next }])
           } catch (cause) {
-            planOverrides.value.set(row.uid, previous)
+            if (previous === undefined) dropPlanOverride(row.uid)
+            else planOverrides.value.set(row.uid, previous)
             throw cause
           }
           await persist(
             rows.value.map(item => (item.uid === row.uid ? { ...item, enabled: next } : item)),
             { Groups: merged }
           )
+          // 写入已被宿主回读确认：让权威 Plan 接手
+          dropPlanOverride(row.uid)
           return
         }
         await persist(rows.value, { Groups: merged })
@@ -369,21 +393,26 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
         if (COMBAT_GROUPS.has(row.name)) steps.push({ uid: row.uid, name: groupName(row) })
       }
       // 战斗 4 项：先记本地覆盖再写 Plan 步骤，任一失败整体回滚
-      const previous = new Map<number, boolean>()
+      const previous = new Map<number, { enabled: boolean; plan: string } | undefined>()
       for (const step of steps) {
-        previous.set(step.uid, !next)
-        planOverrides.value.set(step.uid, next)
+        previous.set(step.uid, planOverrides.value.get(step.uid))
+        setPlanOverride(step.uid, next)
       }
       try {
         await planStepsEnabled(steps.map(step => ({ name: step.name, enabled: next })))
       } catch (cause) {
-        for (const [uid, value] of previous) planOverrides.value.set(uid, value)
+        for (const [uid, item] of previous) {
+          if (item === undefined) dropPlanOverride(uid)
+          else planOverrides.value.set(uid, item)
+        }
         throw cause
       }
       const updated = rows.value.map(item =>
         uids.has(item.uid) ? { ...item, enabled: next } : item
       )
       await persist(updated, { Groups: [...merged], ...customFields(updated) })
+      // 写入已被宿主回读确认：让权威 Plan 接手
+      for (const step of steps) dropPlanOverride(step.uid)
     })
   }
 

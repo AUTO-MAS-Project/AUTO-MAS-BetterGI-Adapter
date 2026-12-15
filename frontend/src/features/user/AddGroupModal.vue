@@ -15,7 +15,9 @@ import {
 } from '../../shared/queue'
 import type { Catalogs } from './useCatalogs'
 import type { DragonQueue, Identity } from './useDragonQueue'
-import { pluginPopupContainer } from '../../shared/popup'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 type Chip = Identity & { chipUid: number }
 type Tab = 'scriptgroup' | 'js' | 'keymouse' | 'pathing'

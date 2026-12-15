@@ -16,7 +16,9 @@ import SettingInput from './SettingInput.vue'
 import SettingsField from './SettingsField.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import { useGroupSettings, type GroupSettingsApi } from './useGroupSettings'
-import { pluginPopupContainer } from '../../shared/popup'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 const props = defineProps<{
   editor: UserActions
