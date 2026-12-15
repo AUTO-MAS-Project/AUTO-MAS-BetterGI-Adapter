@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { Entry } from '../../shared/queue'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 /**
  * 另存为新配置组：以当前行为前名，用户输入后名，生成「前名-后名」的新引用行。
@@ -54,6 +57,7 @@ function cancel() {
 
 <template>
   <a-modal
+    :get-container="pluginPopupContainer"
     :open="open"
     :title="t('bettergiDuplicateAsNew')"
     :ok-text="t('bettergiDuplicateOk')"

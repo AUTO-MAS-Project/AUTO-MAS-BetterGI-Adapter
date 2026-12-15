@@ -24,6 +24,7 @@ const globals = {
   '@auto-mas/host': '__AUTO_MAS_HOST__.host',
   '@auto-mas/ui': '__AUTO_MAS_HOST__.ui',
   '@auto-mas/blocks': '__AUTO_MAS_HOST__.blocks',
+  '@auto-mas/controls': '__AUTO_MAS_HOST__.controls',
   vuedraggable: '__AUTO_MAS_HOST__.vuedraggable',
   dayjs: '__AUTO_MAS_HOST__.dayjs',
 }

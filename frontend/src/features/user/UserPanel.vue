@@ -37,6 +37,9 @@ import {
   BUILTIN_GROUP_SETTING_SECTIONS,
   type DragonSettingField,
 } from '../../shared/groupSettingsSchema'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 /**
  * 账号编辑整页：对齐 v5.10.0-beta.1 `BetterGIUserEdit.vue`
@@ -101,19 +104,132 @@ const selected = computed(() => queue.selected.value)
 const oneDragon = computed(() => editor.values.value.OneDragon ?? {})
 
 const nameLocked = computed(() => selected.value?.kind === 'builtin')
-const projectGroupName = computed(() => (selected.value ? queue.groupName(selected.value) : ''))
+
+/**
+ * 右栏真正绑定、且已确认保存完毕的行。
+ *
+ * 选中行 `selected` 可以立即跟着点击变，但右栏只跟 `bound` 走：A 的保存还没落库时，
+ * 用户点 B 不会把 A 的草稿/实例名换成 B 的，避免「用 B 的键提交 A 的数据」。
+ */
+const boundUid = ref<number | null>(null)
+const bound = computed(
+  () => queue.rows.value.find(row => row.uid === boundUid.value) ?? null
+)
+
+const projectGroupName = computed(() => (bound.value ? queue.groupName(bound.value) : ''))
 
 /**
  * 内置组设置状态挂在这里（而不是面板内部）：
  * 内联面板与「放大」弹窗要共用同一份草稿，否则两边各写各的会互相覆盖。
  */
 const settings = useGroupSettings(editor, {
-  group: () => (selected.value?.kind === 'builtin' ? selected.value.name : ''),
-  instance: () => (selected.value ? queue.groupName(selected.value) : ''),
+  group: () => (bound.value?.kind === 'builtin' ? bound.value.name : ''),
+  instance: () => (bound.value ? queue.groupName(bound.value) : ''),
   sections: () =>
-    selected.value?.kind === 'builtin'
-      ? (BUILTIN_GROUP_SETTING_SECTIONS[selected.value.name] ?? [])
+    bound.value?.kind === 'builtin'
+      ? (BUILTIN_GROUP_SETTING_SECTIONS[bound.value.name] ?? [])
       : [],
+})
+
+/**
+ * 离开页面前的最后一道保护：卸载后宿主会立即取消本面板的请求，onScopeDispose 里的
+ * 异步补交发不出去。这里向宿主注册离页守卫，先等未决草稿落库；失败时让用户明确选
+ * 「留下重试」或「放弃未保存的更改并离开」，只有后者才允许丢弃本地编辑。
+ * 宿主未接入该能力时保持原行为。
+ *
+ * 宿主对一次离页/关窗里的所有插件守卫共用一个 10 秒总预算；预算耗尽时宿主会关闭
+ * 本次守卫弹窗并**直接放行离开**。所以守卫里每一段等待都必须自己先于预算收口：
+ * 超时就返回 false 留在页面（草稿还在），绝不能把「超时」交给宿主变成未经确认的离开。
+ */
+const LEAVE_GUARD_BUDGET_MS = 8_000
+const LEAVE_CONFIRM_RESERVE_MS = 1_000
+
+/** 在预算内等一段异步；到点还没结果就回报「未完成」，由调用方决定留在原页。 */
+function settleWithin<T>(
+  work: Promise<T>,
+  ms: number
+): Promise<{ done: true; value: T } | { done: false }> {
+  return new Promise(resolve => {
+    if (ms <= 0) {
+      resolve({ done: false })
+      return
+    }
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve({ done: false })
+    }, ms)
+    work.then(
+      value => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve({ done: true, value })
+      },
+      () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve({ done: false })
+      }
+    )
+  })
+}
+
+const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
+  const startedAt = Date.now()
+  // 离页尝试开始：冻结新编辑、停掉防抖，未发的写入不再接进保存链。
+  // 同一时间只允许一个保存入口：切组若正在进行，先等它收口再继续（其间的切组点击
+  // 会被 applySelection 退回，不会再发起第二笔 flushPending / POST）。
+  settings.beginLeave()
+  try {
+    const switched = await settleWithin(
+      waitSwitchIdle(),
+      LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS
+    )
+    if (!switched.done) {
+      props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
+      return false
+    }
+    // 落库必须整批结算完（含并发来源全部 allSettled）才允许进入确认：
+    // 只有到那时「放弃」才真的意味着没有写入还会随后落库。
+    const flushBudget = LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS - (Date.now() - startedAt)
+    const flushed = await settleWithin(settings.flushPending(true), flushBudget)
+    if (!flushed.done) {
+      props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
+      return false
+    }
+    const outcome = flushed.value
+    if (outcome.ok) return true
+    const remaining = LEAVE_GUARD_BUDGET_MS - (Date.now() - startedAt)
+    const asked = await settleWithin(
+      confirm({
+        title: t('bettergiLeaveSaveFailedTitle'),
+        message: t(
+          outcome.saved.length
+            ? 'bettergiLeavePartialSaveMessage'
+            : 'bettergiLeaveSaveFailedMessage'
+        ),
+        confirmText: t('bettergiLeaveDiscard'),
+        cancelText: t('bettergiLeaveRetry'),
+        danger: true,
+      }),
+      remaining
+    )
+    if (!asked.done) {
+      // 用户没在预算内作答：守卫先于宿主超时返回 false（留在原页），
+      // 宿主会随本次守卫收口关掉弹窗；已经落库的来源已清脏，剩下草稿仍可重试/再放弃。
+      props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
+      return false
+    }
+    if (!asked.value.confirmed) return false
+    settings.discardPending()
+    return true
+  } finally {
+    // 无论留在原页还是放行离开（随后卸载）都恢复编辑；离开成功时组件马上销毁。
+    settings.endLeave()
+  }
 })
 
 /**
@@ -121,18 +237,105 @@ const settings = useGroupSettings(editor, {
  * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键；配置来源决定读写落在哪一份
  * （Shared / 本账号 OneDragon），同名同 uid 的两侧内容完全不同，所以来源也必须进键。
  */
-const settingsRowKey = (row: Entry) =>
-  `${config.value.Info?.Base ?? ''}:${row.uid}:${queue.groupName(row)}`
-const settingsKey = computed(() =>
-  selected.value?.kind === 'builtin' && config.value.Info?.Base !== 'native'
-    ? settingsRowKey(selected.value)
+const selectionKey = computed(() =>
+  selected.value
+    ? `${config.value.Info?.Base ?? ''}:${selected.value.uid}:${selected.value.kind}:${queue.groupName(selected.value)}`
     : ''
+)
+
+const zoomOpen = ref(false)
+
+/**
+ * 最近一次「已接受」的选择键：保存失败时用它判断是否真的需要换组。
+ * 与 `selectionKey` 分开是因为后者是用户操作的目标，前者是真正落定过的状态。
+ */
+const appliedSettingsKey = ref('')
+/** 回退选中行会再次触发下面的 watcher，用它跳过那一轮。 */
+const revertingSelection = ref(false)
+/** 正在保存旧组/读新组：右栏保持禁用，避免把编辑写进错误的实例。 */
+const switching = ref(false)
+/** 右栏设置面板的禁用条件：离页尝试期间与切组期间都不接受编辑。 */
+const paneDisabled = computed(() => disabled.value || switching.value || settings.leaving.value)
+let switchQueued = false
+let selectionVersion = 0
+/** 正在进行的切组（含其 flush）收口后放行离页守卫，避免两条入口同时发起保存。 */
+let switchIdleWaiters: Array<() => void> = []
+function waitSwitchIdle(): Promise<void> {
+  if (!switching.value) return Promise.resolve()
+  return new Promise<void>(resolve => switchIdleWaiters.push(resolve))
+}
+
+async function applySelection(next: string, version: number): Promise<void> {
+  if (revertingSelection.value) {
+    revertingSelection.value = false
+    return
+  }
+  if (switching.value) {
+    switchQueued = true
+    return
+  }
+  if (settings.leaving.value) {
+    // 离页尝试期间保存入口归离页方：切组不发起新的 flushPending，选中行退回已绑定行。
+    if (bound.value) {
+      revertingSelection.value = true
+      queue.selectedUid.value = bound.value.uid
+    }
+    return
+  }
+  if (next === appliedSettingsKey.value) return
+
+  switching.value = true
+  try {
+    // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
+    // 只有 flush 成功才允许 reset/换绑，绝不把未落库的修改带进下一组。
+    const flushed = await settings.flushPending(true)
+    if (!flushed.ok) {
+      // 保存失败：草稿与脏标记必须留在原组。用户已经点回原组时不必再回退，
+      // 但仍要提示保存失败（否则会被当成“切组没反应”）。
+      if (version === selectionVersion) {
+        const target = bound.value
+        if (target) {
+          revertingSelection.value = true
+          queue.selectedUid.value = target.uid
+        }
+      }
+      props.panel.notify('error', t('bettergiSettingsSwitchBlocked'))
+      return
+    }
+    if (version !== selectionVersion) {
+      // 保存期间用户又点了别的行：本次目标已过期，交给排队的那一轮处理。
+      return
+    }
+    if (selectionKey.value !== next) return
+
+    zoomOpen.value = false
+    settings.reset()
+    appliedSettingsKey.value = next
+    boundUid.value = selected.value?.uid ?? null
+    if (bound.value?.kind === 'builtin') await settings.read()
+  } finally {
+    switching.value = false
+    for (const resolve of switchIdleWaiters.splice(0)) resolve()
+    if (switchQueued) {
+      switchQueued = false
+      void applySelection(selectionKey.value, selectionVersion)
+    }
+  }
+}
+
+watch(
+  selectionKey,
+  next => {
+    selectionVersion++
+    void applySelection(next, selectionVersion)
+  },
+  { immediate: true }
 )
 
 /**
  * 配置来源切换的保存拦截：`ConfigSourceBlock` 直接调 `panel.saveConfig` 写 `Info.Base`。
  * 切来源前先把右栏草稿按**旧来源**结算（此时服务端来源还没变），失败就取消切换；
- * 写成功后 `settingsKey` 随来源变化，watcher 会 reset 并按新来源重读——旧来源的
+ * 写成功后 `selectionKey` 随来源变化，watcher 会 reset 并按新来源重读——旧来源的
  * 整份快照与在途读/写结果都不会带进新来源。
  */
 const sourceGuardedPanel = new Proxy(panel, {
@@ -146,7 +349,8 @@ const sourceGuardedPanel = new Proxy(panel, {
         change => change.group === 'Info' && change.field === 'Base'
       )
       if (!switchesSource) return target.saveConfig(changes, phase)
-      if (!(await settings.flushPending(true))) {
+      const outcome = await settings.flushPending(true)
+      if (!outcome.ok) {
         panel.notify('error', t('bettergiSettingsSwitchBlocked'))
         return { ok: false, code: 'unsaved', message: 'settings unsaved' }
       }
@@ -154,42 +358,6 @@ const sourceGuardedPanel = new Proxy(panel, {
     }
   },
 }) as PluginPanelContext
-
-const zoomOpen = ref(false)
-
-/**
- * 最近一次「已接受」的组键：保存失败时用它把选中行退回去。
- * 与 `settingsKey` 分开是因为后者是用户操作的目标，前者是真正落定过的状态。
- */
-const appliedSettingsKey = ref('')
-/** 回退选中行会再次触发下面的 watcher，用它跳过那一轮。 */
-const revertingSelection = ref(false)
-
-watch(settingsKey, async next => {
-  if (revertingSelection.value) {
-    revertingSelection.value = false
-    return
-  }
-  // 切组前必须把草稿写下去：失败就留在原组——草稿与脏标记都还在，用户重试即可。
-  // 若在这里继续走 reset()，界面会显示下一组的服务端值，而这一组还背着未落库的修改。
-  const flushed = await settings.flushPending(true)
-  if (!flushed && appliedSettingsKey.value && next !== appliedSettingsKey.value) {
-    const target = queue.rows.value.find(
-      row => settingsRowKey(row) === appliedSettingsKey.value
-    )
-    if (target) {
-      revertingSelection.value = true
-      queue.selectedUid.value = target.uid
-    }
-    props.panel.notify('error', t('bettergiSettingsSwitchBlocked'))
-    return
-  }
-  zoomOpen.value = false
-  settings.reset()
-  appliedSettingsKey.value = next
-  if (!next) return
-  await settings.read()
-})
 
 /** 策略弹窗：顶部「通用战斗策略」与右栏策略字段共用同一个（field 为空即页面字段）。 */
 const strategyOpen = ref(false)
@@ -316,6 +484,7 @@ async function loadOneDragonConfigs() {
 }
 
 onScopeDispose(() => {
+  offBeforeLeave?.()
   optionsVersion++
   configsVersion++
 })
@@ -675,18 +844,18 @@ function removeRows(rows: Entry[]) {
               />
 
               <div class="bettergi-groups-detail-pane">
-                <template v-if="selected">
+                <template v-if="bound">
                   <div class="bettergi-groups-detail-header">
                     <div class="bettergi-groups-detail-title">
-                      <a-tag size="small">{{ queue.prefixLabel(selected) }}</a-tag>
-                      <span class="bettergi-groups-detail-name">{{ queue.label(selected) }}</span>
+                      <a-tag size="small">{{ queue.prefixLabel(bound) }}</a-tag>
+                      <span class="bettergi-groups-detail-name">{{ queue.label(bound) }}</span>
                     </div>
                     <div
                       class="config-group-item-capsule"
-                      :class="{ active: queue.enabled(selected) }"
+                      :class="{ active: queue.enabled(bound) }"
                       role="switch"
-                      :aria-checked="queue.enabled(selected)"
-                      @click="queue.toggle(selected)"
+                      :aria-checked="queue.enabled(bound)"
+                      @click="queue.toggle(bound)"
                     >
                       <span class="config-group-item-dot"></span>
                     </div>
@@ -696,26 +865,26 @@ function removeRows(rows: Entry[]) {
                     <!-- 状态在页面级（settings），所以不需要按 uid 重建；放大时只渲染弹窗那一份，
                          避免同一组出现两个面板实例互相覆盖草稿 -->
                     <GroupSettings
-                      v-if="selected.kind === 'builtin' && !zoomOpen"
+                      v-if="bound.kind === 'builtin' && !zoomOpen"
                       :editor="editor"
-                      :group="selected.name"
-                      :instance="queue.groupName(selected)"
+                      :group="bound.name"
+                      :instance="queue.groupName(bound)"
                       :strategies="strategies"
                       :domains="domains"
-                      :disabled="disabled"
+                      :disabled="paneDisabled"
                       :t="t"
                       :settings="settings"
                       :on-pick-strategy="openStrategyPicker"
                       @zoom="zoomOpen = true"
                     />
                     <GroupProjects
-                      v-else-if="selected.kind !== 'builtin'"
-                      :key="`project:${selected.uid}`"
+                      v-else-if="bound.kind !== 'builtin'"
+                      :key="`project:${bound.uid}`"
                       :editor="editor"
-                      :row="selected"
+                      :row="bound"
                       :name="projectGroupName"
                       :catalogs="catalogs"
-                      :disabled="disabled"
+                      :disabled="paneDisabled"
                       :t="t"
                     />
                   </template>
@@ -768,21 +937,22 @@ function removeRows(rows: Entry[]) {
 
     <!-- 放大：与内联面板共用同一个 settings 实例（同一份草稿、同一条落库链） -->
     <a-modal
+      :get-container="pluginPopupContainer"
       v-model:open="zoomOpen"
       :footer="null"
       :width="980"
       :z-index="1050"
-      :title="selected ? `${t('bettergiGroupSettingsZoom')} · ${queue.label(selected)}` : t('bettergiGroupSettingsZoom')"
+      :title="bound ? `${t('bettergiGroupSettingsZoom')} · ${queue.label(bound)}` : t('bettergiGroupSettingsZoom')"
     >
       <GroupSettings
-        v-if="zoomOpen && selected && selected.kind === 'builtin'"
+        v-if="zoomOpen && bound && bound.kind === 'builtin'"
         embedded
         :editor="editor"
-        :group="selected.name"
-        :instance="queue.groupName(selected)"
+        :group="bound.name"
+        :instance="queue.groupName(bound)"
         :strategies="strategies"
         :domains="domains"
-        :disabled="disabled"
+        :disabled="paneDisabled"
         :t="t"
         :settings="settings"
         :on-pick-strategy="openStrategyPicker"
@@ -791,6 +961,7 @@ function removeRows(rows: Entry[]) {
 
     <!-- 策略选择：顶部字段与右栏策略共用（field 为空表示写页面字段） -->
     <a-modal
+      :get-container="pluginPopupContainer"
       v-model:open="strategyOpen"
       :title="t('bettergiBattleStrategy')"
       :footer="null"

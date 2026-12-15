@@ -16,6 +16,9 @@ import SettingInput from './SettingInput.vue'
 import SettingsField from './SettingsField.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import { useGroupSettings, type GroupSettingsApi } from './useGroupSettings'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 const props = defineProps<{
   editor: UserActions
@@ -661,6 +664,7 @@ async function refresh() {
 
     <!-- 策略 / 首领挑选项：只读字段点开后弹出（与 v5.10.0-beta.1 同口径） -->
     <a-modal
+      :get-container="pluginPopupContainer"
       v-model:open="pickerOpen"
       :title="pickerIsBoss ? t('bettergiPickerBoss') : t('bettergiBattleStrategy')"
       :footer="null"
@@ -714,6 +718,7 @@ async function refresh() {
 
     <!-- 秘境挑选项：地区 → 秘境-类型 → 奖励物品 -->
     <a-modal
+      :get-container="pluginPopupContainer"
       v-model:open="domainOpen"
       :title="t('bettergiDomainPickerTitle')"
       :width="860"
@@ -827,7 +832,7 @@ async function refresh() {
   margin-bottom: 4px;
 }
 
-.bettergi-settings-tabs :deep(.ant-tabs-nav) {
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-tabs :deep(.ant-tabs-nav) {
   margin-bottom: 10px;
 }
 
@@ -885,18 +890,18 @@ async function refresh() {
 }
 
 /* 周表：列头由 a-table 提供，单元格里不再渲染 label，压掉表单项的下边距 */
-.bettergi-weekly-table :deep(.ant-form-item) {
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-form-item) {
   margin-bottom: 0;
 }
 
-.bettergi-weekly-table :deep(.ant-table-cell) {
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-table-cell) {
   padding: 6px 8px;
   vertical-align: middle;
 }
 
-.bettergi-weekly-table :deep(.ant-select),
-.bettergi-weekly-table :deep(.ant-input),
-.bettergi-weekly-table :deep(.ant-input-number) {
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-select),
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-input),
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-input-number) {
   width: 100%;
 }
 
@@ -908,12 +913,12 @@ async function refresh() {
   cursor: pointer;
 }
 
-.bettergi-settings-pane :deep(.bgi-picker-input) {
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-pane :deep(.bgi-picker-input) {
   cursor: pointer;
 }
 
-.bettergi-settings-pane :deep(.bgi-picker-input input),
-.bettergi-settings-pane :deep(.bgi-picker-input .ant-input-suffix) {
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-pane :deep(.bgi-picker-input input),
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-pane :deep(.bgi-picker-input .ant-input-suffix) {
   cursor: pointer;
 }
 

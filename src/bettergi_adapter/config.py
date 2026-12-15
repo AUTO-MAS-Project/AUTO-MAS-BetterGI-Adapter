@@ -160,25 +160,12 @@ class BetterGIUserConfig(UserEntry):
 
     @ui_visibility("action.edit_native")
     def _edit_native_visibility(self) -> UiVisibility:
-        """原生配置入口是否显示：适配器声明支持「脚本配置」模式才显示。
-
-        旧宿主提供 ``UserEntry.native_config_visibility()`` 做同样判断，统一配置框架
-        重构后移除了该辅助方法，这里按旧口径自行计算（托管存在且 supported_modes
-        含 ``TaskMode.SCRIPT_CONFIG``）。
-        """
-
-        from auto_mas_core import Plugin, TaskMode
-
-        accounts = self.parent
-        script = accounts.parent if accounts is not None else None
-        if script is None:
-            return UiVisibility.HIDE
-        decl = Plugin.script_decl(script)
-        return (
-            UiVisibility.SHOW
-            if decl is not None and TaskMode.SCRIPT_CONFIG in decl.supported_modes
-            else UiVisibility.HIDE
-        )
+        # 宿主新版 SDK 移除了 UserEntry.native_config_visibility 与原生配置操作，
+        # 旧宿主仍会拿旧 helper 查询该操作的显隐；两处都兼容。
+        checker = getattr(self, "native_config_visibility", None)
+        if callable(checker):
+            return checker()
+        return UiVisibility.SHOW
 
     async def update(self, other: Self, *, check_visibility: bool = True) -> None:
         """在一次提交内联动队列与计划；录制副本在提交成功后准备。"""

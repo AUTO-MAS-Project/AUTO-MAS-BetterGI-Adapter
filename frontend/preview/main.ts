@@ -29,9 +29,25 @@ console.error = (...args: unknown[]) => {
   consoleError(...args)
 }
 
+// 宿主会给面板套 .mas-plugin-root[data-plugin-id]，面板样式都按根作用域写，
+// 预览必须还原这层容器，否则截图里所有样式都会"消失"。
+// 宿主还把正文与弹层分槽承载：正文 .mas-plugin-content + 弹层 [data-mas-popup-host]，
+// 预览保持一致，才能验证 resolvePluginPopupContainer 的挂载结果。
+const host = document.querySelector('#app') as HTMLElement
+host.className = 'mas-plugin-root'
+host.dataset.pluginId = 'bettergi_adapter'
+host.innerHTML = ''
+const mountPoint = document.createElement('div')
+mountPoint.className = 'mas-plugin-content'
+host.appendChild(mountPoint)
+const popupHost = document.createElement('div')
+popupHost.className = 'mas-plugin-popup-host'
+popupHost.setAttribute('data-mas-popup-host', '')
+host.appendChild(popupHost)
+
 createApp({ render: () => h(UserPanel, { panel: createPanel() }) })
   .use(Antd)
-  .mount('#app')
+  .mount(mountPoint)
 
 /**
  * 场景脚本：headless 截图不能交互，挂载后按 `?scene=` 自动点到位。

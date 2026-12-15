@@ -15,6 +15,9 @@ import {
 } from '../../shared/queue'
 import type { Catalogs } from './useCatalogs'
 import type { DragonQueue, Identity } from './useDragonQueue'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 type Chip = Identity & { chipUid: number }
 type Tab = 'scriptgroup' | 'js' | 'keymouse' | 'pathing'
@@ -322,6 +325,7 @@ watch(
 
 <template>
   <a-modal
+    :get-container="pluginPopupContainer"
     :open="open"
     :title="projectsMode ? t('bettergiAddScriptsTitle') : t('bettergiAddToDragon')"
     :ok-text="projectsMode ? t('add') : t('bettergiAddToDragonOk')"
@@ -329,6 +333,7 @@ watch(
     :ok-button-props="{ disabled: !editable || !chips.length }"
     :width="920"
     :z-index="1200"
+    :body-style="{ maxHeight: '70vh', overflowY: 'auto' }"
     class="add-dragon-modal"
     @ok="confirm"
     @cancel="cancel"
@@ -538,11 +543,6 @@ watch(
 
 <style scoped>
 @import '../../styles/bettergiGroupTags.css';
-
-.add-dragon-modal :deep(.ant-modal-body) {
-  max-height: 70vh;
-  overflow-y: auto;
-}
 
 .add-dragon-input-row {
   display: flex;
