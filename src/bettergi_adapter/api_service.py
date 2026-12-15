@@ -18,9 +18,8 @@
 
 import uuid
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from auto_mas_core.host.config import ConfigEntry
 from auto_mas_core.host.core import Config
 
 from bettergi_adapter.config import BetterGIConfig as RuntimeBetterGIConfig
@@ -517,47 +516,28 @@ def read_game_info(script_id: str, detect_path: str) -> dict[str, str | None]:
     return data
 
 
-def prepare_user_update(
-    script: ConfigEntry, user: ConfigEntry, *, data: dict[str, Any]
-) -> None:
-    script_id, user_id = str(script.uid), str(user.uid)
-    script_cfg = cast(RuntimeBetterGIConfig, script)
-    uc = cast(BetterGIUserConfig, user)
-    # 队列是唯一真相源：落盘 OneDragon.Queue 时，清理 Plan 中不再被引用的战斗实例
-    # （前端删除队列行只改 Queue，Plan 对应实例会残留成孤儿）。仅当 patch 含 Queue 时触发，
-    # 避免其它字段保存误伤；被关闭（enabled=false）但仍在队列的行其实例保留。
-    od = data.get("OneDragon") if isinstance(data, dict) else None
-    if isinstance(od, dict) and "Queue" in od:
-        try:
-            from bettergi_adapter.tools import one_dragon_plan
+def normalize_user_queue(user: BetterGIUserConfig, patch: dict[str, Any]) -> None:
+    """保存队列时清除计划里不再被引用的战斗实例。"""
+    from bettergi_adapter.tools import one_dragon_plan
 
-            plan = od.get("Plan", uc.OneDragon.Plan) or ""
-            groups = od.get("Groups", uc.OneDragon.Groups) or []
-            new_plan = one_dragon_plan.prune_plan_to_queue(plan, od["Queue"], groups)
-            if new_plan != plan:
-                od["Plan"] = new_plan
-            # 录制（KeyMouse）加入队列：提前生成 per-user 配置组副本（含单 KeyMouse 项目），
-            # 使右栏项目编辑能读到录制内容、运行时可被物化，避免「一条龙里没有内容」。
-            try:
-                from bettergi_adapter.tools import one_dragon as _od
+    # 队列是唯一真相源；已关闭但仍在队列里的行保留其实例。
+    plan = patch.get("Plan", user.OneDragon.Plan) or ""
+    groups = patch.get("Groups", user.OneDragon.Groups) or []
+    normalized = one_dragon_plan.prune_plan_to_queue(plan, patch["Queue"], groups)
+    if normalized != plan:
+        patch["Plan"] = normalized
 
-                _root = Path(str(script_cfg.Info.RootPath or "")).expanduser()
-                _queue = _od.parse_one_dragon_queue(od["Queue"])
-                _od.ensure_keymouse_groups(
-                    _root,
-                    script_id,
-                    user_id,
-                    [e.get("name") for e in _queue if isinstance(e, dict)],
-                )
-            except Exception:  # pragma: no cover - 兜底：生成失败不应阻断保存
-                import logging
 
-                logging.getLogger(__name__).warning(
-                    "为队列中的录制生成配置组副本失败（已忽略）", exc_info=True
-                )
-        except Exception as e:  # pragma: no cover - 兜底：同步失败不应阻断保存
-            import logging
+def prepare_queue_recordings(
+    root: Path, script_id: str, user_id: str, queue: Any
+) -> dict[Path, dict[str, Any]]:
+    """为已提交队列中的录制准备账号配置组，供编辑和运行时复用。"""
+    from bettergi_adapter.tools import one_dragon
 
-            logging.getLogger(__name__).warning(
-                "队列变更同步清理 Plan 孤儿实例失败（已忽略）: %s", e
-            )
+    entries = one_dragon.parse_one_dragon_queue(queue)
+    return one_dragon.prepare_keymouse_groups(
+        root,
+        script_id,
+        user_id,
+        [entry.get("name") for entry in entries if isinstance(entry, dict)],
+    )

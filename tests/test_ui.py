@@ -141,7 +141,9 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         ("mas", "user"),
         ("native", "script"),
     ]
-    assert ui.nativeSession == "config"
+    from auto_mas_core import UiVisibility
+
+    assert user._ui_visibility("action", "edit_native") == UiVisibility.SHOW
     for pool in ui.backupTargets:
         assert (await Config.list_config_backups(script_id, user_id, pool.key))[
             "items"
