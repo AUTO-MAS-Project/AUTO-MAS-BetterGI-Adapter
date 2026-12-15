@@ -92,8 +92,12 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
    * 以新快照为底只叠加用户明确改过的键；读不回来就不发这笔写入。
    */
   const stale = new Set<GroupSettingsSource>()
-  /** 自上次读回/成功提交/放弃以来用户明确改过的键：对账后只把这些键叠在新快照上。 */
-  let editedKeys: Partial<Record<GroupSettingsSource, Set<string>>> = {}
+  /**
+   * 自上次读回/成功提交/放弃以来用户明确改过的键 → 编辑时的版本号。
+   * 对账后只把这些键叠在新快照上；保存回执只清掉「本次请求实际提交到」的版本，
+   * 提交期间新来的编辑（版本更大）必须留着，否则失败重试的对账会丢掉它们。
+   */
+  let editedKeys: Partial<Record<GroupSettingsSource, Map<string, number>>> = {}
 
   /** 当前组需要的来源，按字段的 `source` 推导，避免无谓请求。 */
   const sources = computed<GroupSettingsSource[]>(() => [
@@ -222,15 +226,15 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
   function update(field: DragonSettingField, value: Value, related: Settings = {}) {
     if (leaving.value) return
     const source = field.source ?? 'dragon'
-    const keys = editedKeys[source] ?? (editedKeys[source] = new Set<string>())
-    keys.add(field.key)
-    for (const key of Object.keys(related)) keys.add(key)
     store.value = {
       ...store.value,
       [source]: { ...store.value[source], [field.key]: value, ...related },
     }
     dirty.value = { ...dirty.value, [source]: true }
     editVersion++
+    const keys = editedKeys[source] ?? (editedKeys[source] = new Map<string, number>())
+    keys.set(field.key, editVersion)
+    for (const key of Object.keys(related)) keys.set(key, editVersion)
     schedule()
   }
 
@@ -241,22 +245,31 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
    * 失败就提前 reject，而另一笔仍在途——调用方此时以为「这批失败了」，用户点「放弃」
    * 也挡不住那笔随后落库。这里一律 `allSettled`，等这一批全部有结果：成功的按引用
    * 是否变过清脏，失败的留着脏标记与草稿并上报。
+   *
+   * 队列里只记「要保存哪些来源」的意图，**快照在出队时现取**：入队到出队之间可能已有
+   * 对账回读/更早的批次确认落库，若入队时就定格整份旧快照，后面那笔会把已放弃或已修正
+   * 的字段再写回去。出队时若无脏来源则直接跳过。
    */
   function save(
     instance = pendingInstance ?? options.instance()
   ): Promise<GroupSettingsBatchResult> {
-    const pending = dirtySources()
-    if (!pending.length) return Promise.resolve({ ok: true, saved: [], failed: [] })
-    const batch = pending.map(source => ({
-      source,
-      instance,
-      snapshot: store.value[source] ?? {},
-    }))
+    if (!dirtySources().length) return Promise.resolve({ ok: true, saved: [], failed: [] })
     const writeEpoch = epoch
     chain = chain
       .then(async (): Promise<GroupSettingsBatchResult> => {
         // 用户已经选了「放弃」：这笔还没发出去就作废（已发出的等它结算完）
         if (writeEpoch !== epoch) return { ok: true, saved: [], failed: [] }
+        const pending = dirtySources()
+        if (!pending.length) return { ok: true, saved: [], failed: [] }
+        const batch = pending.map(source => ({
+          source,
+          instance,
+          snapshot: store.value[source] ?? {},
+        }))
+        // 每个来源「本次请求实际提交到的编辑版本」：回执只确认 <= 它的编辑记录，
+        // 提交期间新来的编辑（版本更大）必须留着，失败重试对账时才能叠加回去。
+        const sentVersions: Partial<Record<GroupSettingsSource, number>> = {}
+        for (const item of batch) sentVersions[item.source] = editVersion
         const failed: GroupSettingsSource[] = []
         // 失败来源先对账：回读权威设置，以新快照为底只叠加本次明确改过的键；
         // 读不回来就不发这一来源的整份写入，其他来源照常发。
@@ -273,13 +286,14 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
               const current = store.value[item.source] ?? {}
               const rebased: Settings = { ...fresh }
               if (keys) {
-                for (const key of keys) {
+                for (const key of keys.keys()) {
                   if (key in current) rebased[key] = current[key]
                 }
               }
               store.value = { ...store.value, [item.source]: rebased }
               committed[item.source] = fresh
               item.snapshot = rebased
+              sentVersions[item.source] = editVersion
             })
         )
         const sendable = batch.filter(item => !failed.includes(item.source))
@@ -303,7 +317,14 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
             // 这一份已经确认落库：记成下一次「放弃」要退回的目标
             committed[item.source] = item.snapshot
             stale.delete(item.source)
-            editedKeys[item.source]?.clear()
+            // 只确认本次请求覆盖到的编辑版本；提交期间的新编辑继续留着
+            const keys = editedKeys[item.source]
+            if (keys) {
+              const sent = sentVersions[item.source] ?? 0
+              for (const [key, version] of [...keys]) {
+                if (version <= sent) keys.delete(key)
+              }
+            }
             // 提交期间又被改过（引用变了）就保留脏标记，等下一轮再提交
             if (store.value[item.source] === item.snapshot) next[item.source] = false
           } else {
@@ -317,7 +338,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       })
       .catch(cause => {
         report(cause)
-        return { ok: false, saved: [], failed: batch.map(item => item.source) }
+        return { ok: false, saved: [], failed: [] }
       })
     return chain
   }
