@@ -58,8 +58,15 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
   const loading = ref(false)
   const loadError = ref('')
   const dirty = ref<Partial<Record<GroupSettingsSource, boolean>>>({})
+  /**
+   * 正在尝试离页：冻结新编辑、不再排防抖、也不再自动发新的写入。
+   * 期间用户要么在落库等待里，要么在离页确认弹窗里——不能一边等结果一边接新改动。
+   */
+  const leaving = ref(false)
 
   let readVersion = 0
+  /** 每次「放弃未保存的更改」自增：已排进链但还没发出的写入据此失效。 */
+  let epoch = 0
   let editVersion = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let chain: Promise<GroupSettingsBatchResult> = Promise.resolve({
@@ -149,6 +156,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
   }
 
   function schedule() {
+    if (leaving.value) return
     pendingInstance = options.instance()
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
@@ -157,8 +165,23 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     }, AUTOSAVE_MS)
   }
 
-  /** 草稿写入 + 标记脏 + 排一次防抖落库。 */
+  /** 开始尝试离页：冻结新编辑与所有自动写入（防抖定时器一并停掉）。 */
+  function beginLeave() {
+    leaving.value = true
+    if (timer) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
+
+  /** 离页被取消（用户选留下重试 / 守卫超时）：恢复编辑与自动保存。 */
+  function endLeave() {
+    leaving.value = false
+  }
+
+  /** 草稿写入 + 标记脏 + 排一次防抖落库。离页尝试期间不接受新编辑。 */
   function update(field: DragonSettingField, value: Value, related: Settings = {}) {
+    if (leaving.value) return
     const source = field.source ?? 'dragon'
     store.value = {
       ...store.value,
@@ -187,8 +210,11 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       instance,
       snapshot: store.value[source] ?? {},
     }))
+    const writeEpoch = epoch
     chain = chain
       .then(async (): Promise<GroupSettingsBatchResult> => {
+        // 用户已经选了「放弃」：这笔还没发出去就作废（已发出的等它结算完）
+        if (writeEpoch !== epoch) return { ok: true, saved: [], failed: [] }
         const settled = await Promise.allSettled(
           batch.map(item =>
             post(GROUP_SETTINGS_ENDPOINTS[item.source], {
@@ -232,17 +258,24 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       clearTimeout(timer)
       timer = undefined
     }
+    // 先把链上已在途的写入等结算，再按当前脏标记继续（否则同一个快照可能被再发一遍）。
+    const saved = new Set<GroupSettingsSource>()
+    let result: GroupSettingsBatchResult = await chain
+    for (const source of result.saved) saved.add(source)
     // 没有未决改动就是成功：不能把上一轮失败的 chain 当成这次 flush 的结果
     // （否则切组会被误判为保存失败、白白退回原组）。
-    const saved = new Set<GroupSettingsSource>()
-    let result: GroupSettingsBatchResult = { ok: true, saved: [], failed: [] }
-    if (!dirtySources().length) return result
-    result = await save()
-    for (const source of result.saved) saved.add(source)
-    if (!allDirty || !result.ok) return { ...result, saved: [...saved] }
-    while (result.ok && dirtySources().length) {
+    if (!dirtySources().length) {
+      return { ok: true, saved: [...saved], failed: [] }
+    }
+    if (!allDirty) {
       result = await save()
       for (const source of result.saved) saved.add(source)
+      return { ...result, saved: [...saved] }
+    }
+    while (dirtySources().length) {
+      result = await save()
+      for (const source of result.saved) saved.add(source)
+      if (!result.ok) break
     }
     return { ...result, saved: [...saved] }
   }
@@ -250,8 +283,8 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
   /**
    * 用户在离页确认里明确选择「放弃未保存的更改并离开」。
    *
-   * 只停掉尚未触发的防抖与卸载补交；草稿留在内存里，页面卸载时随之消失。
-   * 如果宿主之后因别的脏草稿取消了导航，页面仍在、草稿仍可重试，不会被静默清掉。
+   * 停掉防抖、作废已排队但尚未发出的写入（epoch），并清掉脏标记——此时链上在途的写入
+   * 已在确认前全部结算过，之后不会再有这一笔草稿落库。草稿值留在内存里，页面卸载即消失。
    */
   function discardPending() {
     if (timer) {
@@ -259,6 +292,8 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       timer = undefined
     }
     pendingInstance = undefined
+    epoch++
+    dirty.value = {}
   }
 
   onScopeDispose(() => {
@@ -285,6 +320,9 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     save,
     flushPending,
     discardPending,
+    leaving,
+    beginLeave,
+    endLeave,
   }
 }
 

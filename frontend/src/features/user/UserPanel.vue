@@ -152,40 +152,49 @@ function settleWithin<T>(
 
 const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
   const startedAt = Date.now()
-  // 落库必须整批结算完（含并发来源全部 allSettled）才允许进入确认：
-  // 只有到那时「放弃」才真的意味着没有写入还会随后落库。
-  const flushed = await settleWithin(
-    settings.flushPending(true),
-    LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS
-  )
-  if (!flushed.done) {
-    props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
-    return false
+  // 离页尝试开始：冻结新编辑、停掉防抖，未发的写入不再接进保存链。
+  settings.beginLeave()
+  try {
+    // 落库必须整批结算完（含并发来源全部 allSettled）才允许进入确认：
+    // 只有到那时「放弃」才真的意味着没有写入还会随后落库。
+    const flushed = await settleWithin(
+      settings.flushPending(true),
+      LEAVE_GUARD_BUDGET_MS - LEAVE_CONFIRM_RESERVE_MS
+    )
+    if (!flushed.done) {
+      props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
+      return false
+    }
+    const outcome = flushed.value
+    if (outcome.ok) return true
+    const remaining = LEAVE_GUARD_BUDGET_MS - (Date.now() - startedAt)
+    const asked = await settleWithin(
+      confirm({
+        title: t('bettergiLeaveSaveFailedTitle'),
+        message: t(
+          outcome.saved.length
+            ? 'bettergiLeavePartialSaveMessage'
+            : 'bettergiLeaveSaveFailedMessage'
+        ),
+        confirmText: t('bettergiLeaveDiscard'),
+        cancelText: t('bettergiLeaveRetry'),
+        danger: true,
+      }),
+      remaining
+    )
+    if (!asked.done) {
+      // 用户没在预算内作答：守卫先于宿主超时返回 false（留在原页），
+      // 宿主会随本次守卫收口关掉弹窗；已经落库的来源已清脏，剩下草稿仍可重试/再放弃。
+      props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
+      return false
+    }
+    if (!asked.value.confirmed) return false
+    settings.discardPending()
+    return true
+  } finally {
+    // 无论留在原页还是放行离开（随后卸载）都恢复编辑；离开成功时组件马上销毁。
+    settings.endLeave()
   }
-  const outcome = flushed.value
-  if (outcome.ok) return true
-  const remaining = LEAVE_GUARD_BUDGET_MS - (Date.now() - startedAt)
-  const asked = await settleWithin(
-    confirm({
-      title: t('bettergiLeaveSaveFailedTitle'),
-      message: t(
-        outcome.saved.length ? 'bettergiLeavePartialSaveMessage' : 'bettergiLeaveSaveFailedMessage'
-      ),
-      confirmText: t('bettergiLeaveDiscard'),
-      cancelText: t('bettergiLeaveRetry'),
-      danger: true,
-    }),
-    remaining
-  )
-  if (!asked.done) {
-    // 用户没在预算内作答：守卫先于宿主超时返回 false（留在原页），
-    // 宿主会随本次守卫收口关掉弹窗；已经落库的来源已清脏，剩下草稿仍可重试/再放弃。
-    props.panel.notify('error', t('bettergiLeaveTimeoutBlocked'))
-    return false
-  }
-  if (!asked.value.confirmed) return false
-  settings.discardPending()
-  return true
 })
 
 /**
@@ -209,6 +218,8 @@ const appliedSettingsKey = ref('')
 const revertingSelection = ref(false)
 /** 正在保存旧组/读新组：右栏保持禁用，避免把编辑写进错误的实例。 */
 const switching = ref(false)
+/** 右栏设置面板的禁用条件：离页尝试期间与切组期间都不接受编辑。 */
+const paneDisabled = computed(() => disabled.value || switching.value || settings.leaving.value)
 let switchQueued = false
 let selectionVersion = 0
 
@@ -722,7 +733,7 @@ function removeRows(rows: Entry[]) {
                       :instance="queue.groupName(bound)"
                       :strategies="strategies"
                       :domains="domains"
-                      :disabled="disabled || switching"
+                      :disabled="paneDisabled"
                       :t="t"
                       :settings="settings"
                       :on-pick-strategy="openStrategyPicker"
@@ -735,7 +746,7 @@ function removeRows(rows: Entry[]) {
                       :row="bound"
                       :name="projectGroupName"
                       :catalogs="catalogs"
-                      :disabled="disabled || switching"
+                      :disabled="paneDisabled"
                       :t="t"
                     />
                   </template>
@@ -803,7 +814,7 @@ function removeRows(rows: Entry[]) {
         :instance="queue.groupName(bound)"
         :strategies="strategies"
         :domains="domains"
-        :disabled="disabled || switching"
+        :disabled="paneDisabled"
         :t="t"
         :settings="settings"
         :on-pick-strategy="openStrategyPicker"
