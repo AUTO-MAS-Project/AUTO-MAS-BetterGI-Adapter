@@ -454,10 +454,6 @@ async def _capture_installer_console(
 async def run_installer(
     installer: Path, root: Path, *, on_progress: InstallerProgress | None = None
 ) -> None:
-    from auto_mas_core.host.utils_process_session import desktop_process_target
-
-    if desktop_process_target.get() is not None:
-        raise RuntimeError("请在主桌面完成 BetterGI 更新或恢复后重试")
     # Kachina -S 静默安装，-D 显式指定现有安装目录；不用 -O，避免离线包再联网取包。
     started = asyncio.get_running_loop().time()
     label = f"{installer.name} @ {root.resolve()}"

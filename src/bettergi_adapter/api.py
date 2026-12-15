@@ -25,7 +25,6 @@ from typing import (
 )
 from uuid import UUID
 
-from auto_mas_core.host.core import TaskManager
 from auto_mas_core.host.models_schema import (
     ComboBoxItem,
     ComboBoxOut,
@@ -1284,15 +1283,29 @@ async def get_editor_context(script_id: UUID, user_id: UUID):
 
 @panel_router.post("/user/{script_id}/{user_id}/update")
 async def start_game_update(script_id: UUID, user_id: UUID):
+    from auto_mas_core import TaskMode
+    from auto_mas_core.host.core import TaskManager
+
     _editor_account(script_id, user_id)
     try:
-        task_id = await TaskManager.start_maintenance(str(user_id))
+        task_id = await TaskManager.start(
+            TaskMode.SCRIPT_CONFIG,
+            {
+                0: {
+                    "uid": str(script_id),
+                    "children": {0: {"uid": str(user_id)}},
+                    "params": {"operation": "update_game"},
+                }
+            },
+        )
     except (ValueError, RuntimeError) as error:
         raise HTTPException(409, str(error)) from error
     return {"taskId": str(task_id)}
 
 
 def _game_update_snapshot(script_id: UUID, user_id: UUID, task_id: UUID):
+    from auto_mas_core.host.core import TaskManager
+
     _editor_account(script_id, user_id)
     tree = TaskManager.get_task(task_id)
     if tree is not None:
@@ -1316,6 +1329,8 @@ async def get_game_update(script_id: UUID, user_id: UUID, task_id: UUID):
 
 @panel_router.post("/user/{script_id}/{user_id}/update/{task_id}/stop")
 async def stop_game_update(script_id: UUID, user_id: UUID, task_id: UUID):
+    from auto_mas_core.host.core import TaskManager
+
     snapshot = _game_update_snapshot(script_id, user_id, task_id)
     if snapshot["status"] in ("pending", "running"):
         await TaskManager.stop(task_id)

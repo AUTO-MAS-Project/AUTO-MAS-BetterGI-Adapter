@@ -34,8 +34,8 @@ logger = get_logger("BetterGI 脚本设置")
 class ScriptConfigTask(ScriptConfigWorker):
     """无参数启动 BetterGI 本体，供用户修改程序设置（原生 GUI 原生来源）。"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.cur_user_item = user
         self.use_mas_config = (

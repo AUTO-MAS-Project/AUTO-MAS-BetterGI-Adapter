@@ -38,8 +38,8 @@ class BetterGIUpdateTask(ScriptConfigWorker):
     流程那样静默放行）。
     """
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.cur_user_item = user
 
