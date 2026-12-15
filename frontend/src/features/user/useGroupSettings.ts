@@ -317,7 +317,9 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
             // 这一份已经确认落库：记成下一次「放弃」要退回的目标
             committed[item.source] = item.snapshot
             stale.delete(item.source)
-            // 只确认本次请求覆盖到的编辑版本；提交期间的新编辑继续留着
+            // 只确认本次请求覆盖到的编辑版本；提交期间的新编辑继续留着。
+            // 是否还脏只看是否仍有更新的编辑版本，不用对象引用比较：store 里存的是
+            // 响应式代理、快照是普通对象，二者永远不相等，会造成成功后仍多写一次。
             const keys = editedKeys[item.source]
             if (keys) {
               const sent = sentVersions[item.source] ?? 0
@@ -325,8 +327,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
                 if (version <= sent) keys.delete(key)
               }
             }
-            // 提交期间又被改过（引用变了）就保留脏标记，等下一轮再提交
-            if (store.value[item.source] === item.snapshot) next[item.source] = false
+            if (!keys || keys.size === 0) next[item.source] = false
           } else {
             failed.push(item.source)
             stale.add(item.source)
