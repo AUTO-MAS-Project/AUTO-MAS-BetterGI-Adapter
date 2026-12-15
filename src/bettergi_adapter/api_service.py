@@ -822,26 +822,18 @@ async def save_shared_fields(
 async def copy_task_config(script_id: str, user_id: str) -> dict[str, Any]:
     """把当前来源的任务配置复制到另一来源（shared ⇄ independent）。
 
-    复制前先在账号池归档一份当前配置（失败不阻断，归档本身也是尽力而为），
-    误操作可经「配置恢复」找回；``BossClaimCounts`` 等账号私有字段不参与复制。
+    复制覆盖的是**另一侧（目标）**：先给目标侧存底（目标字段 + 目标副本 + 目标来源
+    标注），存底失败就中止、不覆盖；成功后可经「配置恢复」找回目标旧值。
+    ``BossClaimCounts`` 等账号私有字段不参与复制。
     """
 
     from bettergi_adapter.tools import backup_archive, config_source
 
     script_config = _bettergi_script_config(script_id)
     user = _bettergi_user_config(script_config, user_id)
-    base = config_source.config_base(user)
-    if base == config_source.BASE_NATIVE:
+    if config_source.config_base(user) == config_source.BASE_NATIVE:
         raise ValueError("原生来源没有可复制的 MAS 配置，请先切换到共享或独立配置")
-    backup_archive.archive_mas_runtime_backup(
-        script_id,
-        user_id,
-        backup_archive.read_overlay_values(
-            user, script_config.Shared if config_source.is_shared(user) else None
-        ),
-        owner=config_source.config_owner(script_config, user),
-        base=base,
-    )
+    backup_archive.archive_copy_target_backup(script_id, user_id, script_config, user)
     return await config_source.copy_task_config(script_config, user)
 
 

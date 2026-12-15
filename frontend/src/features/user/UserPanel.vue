@@ -117,14 +117,43 @@ const settings = useGroupSettings(editor, {
 })
 
 /**
- * 切行/实例改名都要重新读：步骤名由「同组行里 uid 最小者」决定，删掉首实例会让
- * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键。
+ * 切行/实例改名/切配置来源都要重新读：步骤名由「同组行里 uid 最小者」决定，删掉首实例会让
+ * 另一行继承基名，于是同一个 uid 也可能对应不同的读写键；配置来源决定读写落在哪一份
+ * （Shared / 本账号 OneDragon），同名同 uid 的两侧内容完全不同，所以来源也必须进键。
  */
+const settingsRowKey = (row: Entry) =>
+  `${config.value.Info?.Base ?? ''}:${row.uid}:${queue.groupName(row)}`
 const settingsKey = computed(() =>
-  selected.value?.kind === 'builtin'
-    ? `${selected.value.uid}:${queue.groupName(selected.value)}`
+  selected.value?.kind === 'builtin' && config.value.Info?.Base !== 'native'
+    ? settingsRowKey(selected.value)
     : ''
 )
+
+/**
+ * 配置来源切换的保存拦截：`ConfigSourceBlock` 直接调 `panel.saveConfig` 写 `Info.Base`。
+ * 切来源前先把右栏草稿按**旧来源**结算（此时服务端来源还没变），失败就取消切换；
+ * 写成功后 `settingsKey` 随来源变化，watcher 会 reset 并按新来源重读——旧来源的
+ * 整份快照与在途读/写结果都不会带进新来源。
+ */
+const sourceGuardedPanel = new Proxy(panel, {
+  get(target, prop, receiver) {
+    if (prop !== 'saveConfig') return Reflect.get(target, prop, receiver)
+    return async (
+      changes: Parameters<PluginPanelContext['saveConfig']>[0],
+      phase?: Parameters<PluginPanelContext['saveConfig']>[1]
+    ) => {
+      const switchesSource = changes.some(
+        change => change.group === 'Info' && change.field === 'Base'
+      )
+      if (!switchesSource) return target.saveConfig(changes, phase)
+      if (!(await settings.flushPending(true))) {
+        panel.notify('error', t('bettergiSettingsSwitchBlocked'))
+        return { ok: false, code: 'unsaved', message: 'settings unsaved' }
+      }
+      return target.saveConfig(changes, phase)
+    }
+  },
+}) as PluginPanelContext
 
 const zoomOpen = ref(false)
 
@@ -146,7 +175,7 @@ watch(settingsKey, async next => {
   const flushed = await settings.flushPending(true)
   if (!flushed && appliedSettingsKey.value && next !== appliedSettingsKey.value) {
     const target = queue.rows.value.find(
-      row => `${row.uid}:${queue.groupName(row)}` === appliedSettingsKey.value
+      row => settingsRowKey(row) === appliedSettingsKey.value
     )
     if (target) {
       revertingSelection.value = true
@@ -458,7 +487,7 @@ function removeRows(rows: Entry[]) {
       <GameClient :editor="editor" :disabled="disabled" :t="t" />
 
       <ConfigSourceBlock
-        :panel="panel"
+        :panel="sourceGuardedPanel"
         embedded
         compact
         :show-actions="false"

@@ -365,6 +365,48 @@ def archive_mas_runtime_backup(
         )
 
 
+def archive_copy_target_backup(
+    script_id: str, user_id: str, script_config, user
+) -> Path:
+    """「复制任务配置」前给**被覆盖的一侧（目标）**存底。
+
+    复制只改目标侧：来源为 independent 时目标是托管共享（``Default`` 副本 +
+    ``Shared`` 字段），来源为 shared 时目标是本账号（账号副本 + 账号完整侧车）。
+    备份必须取目标侧，否则出错时丢的是目标旧值。失败抛异常，调用方据此取消复制
+    （覆盖不能发生在存底失败之后）。
+
+    指纹去重命中（目标内容与最新备份一致）时复用最新备份，并把其来源标记校正为
+    本次目标侧——同一份内容由哪一侧归档，决定恢复时切回哪个来源。
+    """
+
+    if config_source.is_shared(user):
+        owner = str(user.uid)
+        base = config_source.BASE_INDEPENDENT
+        overlay = read_overlay_values(user)  # 完整账号侧车：任务字段 + Task + Switch
+    else:
+        owner = config_source.DEFAULT_OWNER
+        base = config_source.BASE_SHARED
+        overlay = {
+            key: getattr(script_config.Shared, key)
+            for key in config_source.SHARED_TASK_FIELDS
+            if hasattr(script_config.Shared, key)
+        }
+    try:
+        dest = archive_mas_backup(
+            script_id, user_id, overlay=overlay, force=True, owner=owner, base=base
+        )
+    except Exception as error:
+        raise ValueError(f"目标侧配置存底失败，已取消复制：{error}") from error
+    if dest is not None:
+        return dest
+    times = list_mas_backups(script_id, user_id)
+    latest = get_mas_backup_dir(script_id, user_id, times[0]) if times else None
+    if latest is None:
+        raise ValueError("目标侧配置存底失败，已取消复制")
+    _utils_config_archive.write_backup_base(latest, base)
+    return latest
+
+
 # ══════════════════ BetterGI 原生配置（全局 config.json + 一条龙实配） ══════════════════
 
 _BGI_GLOBAL_CONFIG_REL = Path("User") / "config.json"

@@ -59,7 +59,6 @@ from .backup_archive import (
     build_native_preview,
     collect_native_files,
     get_mas_backup_dir,
-    group_overlay,
     mas_backup_root,
     native_backup_root,
     overlay_sidecar_content,
@@ -198,8 +197,10 @@ async def _restore_mas(ctx: _utils_config_restore.RestoreContext, ts: str) -> No
                 check_visibility=False,
             )
     if account_payload:
+        # account_payload 已由 split_overlay 按段分组（Switch / Task / OneDragon），
+        # 直接按组回填即可；再调 group_overlay 会把组名当成扁平键（Switch → OneDragon.Switch）。
         await user.update(
-            type(user).model_validate(group_overlay(account_payload)),
+            type(user).model_validate(account_payload),
             check_visibility=False,
         )
 

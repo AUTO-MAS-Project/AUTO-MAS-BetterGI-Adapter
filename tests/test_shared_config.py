@@ -328,3 +328,126 @@ async def test_copy_task_config_rejects_native(monkeypatch, tmp_path):
     await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "native"}}))
     with pytest.raises(ValueError):
         await api_service.copy_task_config(str(script.uid), str(user.uid))
+
+
+async def test_copy_archives_target_side_before_overwrite(monkeypatch, tmp_path):
+    """独立 → 共享：存底的是被覆盖的共享侧（旧字段 + 旧副本 + shared 标记）。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    await script.update(
+        BetterGIConfig.model_validate({"Shared": {"Plan": '{"steps":[3]}'}}),
+        check_visibility=False,
+    )
+    default_dir = backup_archive.mas_owner_dir(sid, "Default")
+    (default_dir / "OneDragon").mkdir(parents=True)
+    (default_dir / "OneDragon" / "marker.json").write_text(
+        '{"old": true}', encoding="utf-8"
+    )
+    await user.update(
+        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[9]}'}}),
+        check_visibility=False,
+    )
+
+    await api_service.copy_task_config(sid, uid)
+
+    times = backup_archive.list_mas_backups(sid, uid)
+    assert times
+    backup_dir = backup_archive.get_mas_backup_dir(sid, uid, times[0])
+    overlay = backup_archive.read_overlay_sidecar(backup_dir)
+    assert overlay["Plan"] == '{"steps":[3]}'
+    assert (backup_dir / "OneDragon" / "marker.json").is_file()
+    assert (backup_dir / "_mas_base").read_text(encoding="utf-8") == "shared"
+    # 复制完成：共享已被来源覆盖
+    assert script.Shared.Plan == '{"steps":[9]}'
+
+
+async def test_copy_archives_account_side_when_shared_is_source(monkeypatch, tmp_path):
+    """共享 → 独立：存底的是被覆盖的账号侧（旧任务字段 + 账号副本 + independent 标记）。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    await user.update(
+        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[4]}'}}),
+        check_visibility=False,
+    )
+    account_dir = backup_archive.mas_owner_dir(sid, uid)
+    (account_dir / "ScriptGroup").mkdir(parents=True)
+    (account_dir / "ScriptGroup" / "old.json").write_text(
+        '{"name": "old"}', encoding="utf-8"
+    )
+    script.Shared.Plan = '{"steps":[7]}'
+    await script.commit()
+
+    await api_service.copy_task_config(sid, uid)
+
+    times = backup_archive.list_mas_backups(sid, uid)
+    backup_dir = backup_archive.get_mas_backup_dir(sid, uid, times[0])
+    overlay = backup_archive.read_overlay_sidecar(backup_dir)
+    assert overlay["Plan"] == '{"steps":[4]}'
+    assert (backup_dir / "ScriptGroup" / "old.json").is_file()
+    assert (backup_dir / "_mas_base").read_text(encoding="utf-8") == "independent"
+    assert user.OneDragon.Plan == '{"steps":[7]}'
+
+
+async def test_copy_aborts_when_target_backup_fails(monkeypatch, tmp_path):
+    """存底失败就中止：目标侧保持原样，不覆盖。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    await script.update(
+        BetterGIConfig.model_validate({"Shared": {"Plan": '{"steps":[1]}'}}),
+        check_visibility=False,
+    )
+    await user.update(
+        BetterGIUserConfig.model_validate({"OneDragon": {"Plan": '{"steps":[2]}'}}),
+        check_visibility=False,
+    )
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(backup_archive, "archive_mas_backup", boom)
+    with pytest.raises(ValueError, match="存底失败"):
+        await api_service.copy_task_config(sid, uid)
+    assert script.Shared.Plan == '{"steps":[1]}'
+
+
+async def test_restore_entry_reads_back_account_server_and_config_name(
+    monkeypatch, tmp_path
+):
+    """恢复入口回填的 Switch.Resource / Task.OneDragonConfigName 必须能读回。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    await user.update(
+        BetterGIUserConfig.model_validate(
+            {
+                "OneDragon": {"Plan": '{"steps":[5]}'},
+                "Switch": {"Resource": "B服"},
+                "Task": {"OneDragonConfigName": "旧配置"},
+            }
+        ),
+        check_visibility=False,
+    )
+    await Config.ensure_config_backup(sid, uid, "mas")
+    backups = await Config.list_config_backups(sid, uid, "mas")
+    assert backups["items"]
+    ts = backups["items"][0]["time"]
+
+    await user.update(
+        BetterGIUserConfig.model_validate(
+            {
+                "OneDragon": {"Plan": '{"steps":[6]}'},
+                "Switch": {"Resource": "亚服"},
+                "Task": {"OneDragonConfigName": "新配置"},
+            }
+        ),
+        check_visibility=False,
+    )
+    await Config.restore_config_backup(sid, uid, ts, "mas")
+
+    assert user.Switch.Resource == "B服"
+    assert user.Task.OneDragonConfigName == "旧配置"
+    assert user.OneDragon.Plan == '{"steps":[5]}'

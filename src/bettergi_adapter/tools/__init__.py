@@ -17,6 +17,7 @@
 #   along with AUTO-MAS. If not, see <https://www.gnu.org/licenses/>.
 
 from .backup_archive import (
+    archive_copy_target_backup,
     archive_mas_backup,
     archive_mas_runtime_backup,
     archive_native_backup,
@@ -39,6 +40,7 @@ from .backup_archive import (
 )
 
 __all__ = [
+    "archive_copy_target_backup",
     "archive_mas_backup",
     "archive_mas_runtime_backup",
     "archive_native_backup",
