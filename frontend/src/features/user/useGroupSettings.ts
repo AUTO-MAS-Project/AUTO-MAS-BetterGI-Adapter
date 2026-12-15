@@ -215,6 +215,20 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     return ok
   }
 
+  /**
+   * 用户在离页确认里明确选择「放弃未保存的更改并离开」。
+   *
+   * 只停掉尚未触发的防抖与卸载补交；草稿留在内存里，页面卸载时随之消失。
+   * 如果宿主之后因别的脏草稿取消了导航，页面仍在、草稿仍可重试，不会被静默清掉。
+   */
+  function discardPending() {
+    if (timer) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+    pendingInstance = undefined
+  }
+
   onScopeDispose(() => {
     readVersion++
     // 状态挂在页面级时这里是整页卸载；面板级使用时是切行销毁。
@@ -238,6 +252,7 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     update,
     save,
     flushPending,
+    discardPending,
   }
 }
 
