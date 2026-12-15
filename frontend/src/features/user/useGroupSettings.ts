@@ -86,6 +86,14 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
    * 取消离页、用户再改同一来源的 B，整份来源设置会把 A 一起写回去（「放弃」复活）。
    */
   let committed: Partial<Record<GroupSettingsSource, Settings>> = {}
+  /**
+   * 失败来源的缓存不可信：单个请求不是事务（例如一条龙先提交 Plan 再写外部副本），
+   * 失败时后端可能已经部分生效。下一次要写这一来源的整份设置前必须先按权威接口回读，
+   * 以新快照为底只叠加用户明确改过的键；读不回来就不发这笔写入。
+   */
+  const stale = new Set<GroupSettingsSource>()
+  /** 自上次读回/成功提交/放弃以来用户明确改过的键：对账后只把这些键叠在新快照上。 */
+  let editedKeys: Partial<Record<GroupSettingsSource, Set<string>>> = {}
 
   /** 当前组需要的来源，按字段的 `source` 推导，避免无谓请求。 */
   const sources = computed<GroupSettingsSource[]>(() => [
@@ -120,11 +128,30 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     }
     pendingInstance = undefined
     committed = {}
+    stale.clear()
+    editedKeys = {}
     readVersion++
     store.value = {}
     dirty.value = {}
     loadError.value = ''
     loading.value = false
+  }
+
+  /** 回读单个来源的权威设置（一条龙接口本身已按 Plan 合并回读）。失败返回 null。 */
+  async function fetchSource(
+    source: GroupSettingsSource,
+    instance: string
+  ): Promise<Settings | null> {
+    try {
+      const result = await get<{ data: Settings }>(GROUP_SETTINGS_ENDPOINTS[source], {
+        configName,
+        groupName: instance,
+      })
+      return result.data ?? {}
+    } catch (cause) {
+      report(cause)
+      return null
+    }
   }
 
   /** 读取当前组的设置；读取期间用户改过或换了实例就丢弃结果。 */
@@ -153,7 +180,11 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       // 脏来源保持草稿：服务端值可能落后于用户正在编辑的内容
       for (const [source, value] of loaded) {
         committed[source] = value
-        if (!dirty.value[source]) merged[source] = value
+        stale.delete(source)
+        if (!dirty.value[source]) {
+          merged[source] = value
+          editedKeys[source]?.clear()
+        }
       }
       store.value = merged
     } catch (cause) {
@@ -191,6 +222,9 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
   function update(field: DragonSettingField, value: Value, related: Settings = {}) {
     if (leaving.value) return
     const source = field.source ?? 'dragon'
+    const keys = editedKeys[source] ?? (editedKeys[source] = new Set<string>())
+    keys.add(field.key)
+    for (const key of Object.keys(related)) keys.add(key)
     store.value = {
       ...store.value,
       [source]: { ...store.value[source], [field.key]: value, ...related },
@@ -223,28 +257,58 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
       .then(async (): Promise<GroupSettingsBatchResult> => {
         // 用户已经选了「放弃」：这笔还没发出去就作废（已发出的等它结算完）
         if (writeEpoch !== epoch) return { ok: true, saved: [], failed: [] }
-        const settled = await Promise.allSettled(
-          batch.map(item =>
-            post(GROUP_SETTINGS_ENDPOINTS[item.source], {
-              configName,
-              groupName: item.instance,
-              settings: item.snapshot,
+        const failed: GroupSettingsSource[] = []
+        // 失败来源先对账：回读权威设置，以新快照为底只叠加本次明确改过的键；
+        // 读不回来就不发这一来源的整份写入，其他来源照常发。
+        await Promise.all(
+          batch
+            .filter(item => stale.has(item.source))
+            .map(async item => {
+              const fresh = await fetchSource(item.source, item.instance)
+              if (fresh === null) {
+                failed.push(item.source)
+                return
+              }
+              const keys = editedKeys[item.source]
+              const current = store.value[item.source] ?? {}
+              const rebased: Settings = { ...fresh }
+              if (keys) {
+                for (const key of keys) {
+                  if (key in current) rebased[key] = current[key]
+                }
+              }
+              store.value = { ...store.value, [item.source]: rebased }
+              committed[item.source] = fresh
+              item.snapshot = rebased
             })
-          )
         )
+        const sendable = batch.filter(item => !failed.includes(item.source))
+        const settled = sendable.length
+          ? await Promise.allSettled(
+              sendable.map(item =>
+                post(GROUP_SETTINGS_ENDPOINTS[item.source], {
+                  configName,
+                  groupName: item.instance,
+                  settings: item.snapshot,
+                })
+              )
+            )
+          : []
         const next = { ...dirty.value }
         const saved: GroupSettingsSource[] = []
-        const failed: GroupSettingsSource[] = []
         settled.forEach((outcome, index) => {
-          const item = batch[index]
+          const item = sendable[index]
           if (outcome.status === 'fulfilled') {
             saved.push(item.source)
             // 这一份已经确认落库：记成下一次「放弃」要退回的目标
             committed[item.source] = item.snapshot
+            stale.delete(item.source)
+            editedKeys[item.source]?.clear()
             // 提交期间又被改过（引用变了）就保留脏标记，等下一轮再提交
             if (store.value[item.source] === item.snapshot) next[item.source] = false
           } else {
             failed.push(item.source)
+            stale.add(item.source)
             report(outcome.reason)
           }
         })
@@ -305,13 +369,17 @@ export function useGroupSettings(editor: UserActions, options: GroupSettingsOpti
     epoch++
     // 展示值退回到最后一次确定已保存的状态：被放弃的修改不能留在内存里，
     // 否则宿主随后取消离页、用户再改同一来源的另一项时，整份来源设置会把它一起写回。
+    // 但失败来源的缓存可能落后于后端实际状态（请求不是事务），不回滚它，
+    // 只标成 stale，等下一次要写这一来源时先对账（读回新快照再叠加明确编辑）。
     const reverted = { ...store.value }
     for (const source of dirtySources()) {
+      if (stale.has(source)) continue
       if (committed[source] === undefined) delete reverted[source]
       else reverted[source] = { ...committed[source] }
     }
     store.value = reverted
     dirty.value = {}
+    editedKeys = {}
   }
 
   onScopeDispose(() => {
