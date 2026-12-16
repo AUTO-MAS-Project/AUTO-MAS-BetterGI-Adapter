@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import re
+import stat
 import tempfile
 import zipfile
 from collections.abc import Awaitable, Callable
@@ -141,13 +142,28 @@ def read_version(root: Path) -> Version:
         raise ValueError("BetterGI 程序版本资源不可识别") from error
 
 
+def _reject_link(path: Path) -> None:
+    """拒绝符号链接 / Junction / 其他重解析点，避免自动更新越出安装目录。"""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    reparse = getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+    )
+    if stat.S_ISLNK(info.st_mode) or reparse:
+        raise script_install.InstallUnsafeError(
+            "安装目录包含链接或重解析点，不能自动更新"
+        )
+
+
 def read_pending_install(root: Path) -> tuple[bytes | None, Version | None]:
     """校验 MAS 自有安装标记；快照用于下载和安装后的身份复核。"""
     directory = script_install.workspace(root)
     marker = directory / "bgi-install.json"
     for path in (directory, marker):
         if path.exists() or path.is_symlink():
-            script_install._reject_link(path)
+            _reject_link(path)
     if not marker.exists():
         return None, None
     try:
@@ -375,8 +391,8 @@ async def _authorize_mirror_download(channel: str, cdk: str) -> dict:
 
 def installer_receipt(installer: Path, source: str, channel: str) -> dict:
     """仅在完整发行包及安装器已通过校验后生成，不记录鉴权信息。"""
-    script_install._reject_link(installer.parent)
-    script_install._reject_link(installer)
+    _reject_link(installer.parent)
+    _reject_link(installer)
     with installer.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     return {
@@ -431,7 +447,7 @@ def reuse_verified_installer(
     try:
         for path in (directory, installer.parent, installer):
             if path.exists() or path.is_symlink():
-                script_install._reject_link(path)
+                _reject_link(path)
         verify_installer(installer, size, digest)
     except (OSError, ValueError):
         return None

@@ -26,10 +26,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from auto_mas_core import AutoProxyWorker
+from auto_mas_core import AutoProxyWorker, protocol
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_history import aggregate_data
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import (
     HistoryAggregationItem,
