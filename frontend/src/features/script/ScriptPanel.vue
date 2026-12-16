@@ -18,9 +18,9 @@ import { assertSaved, configChanges, translate, useOperationStatus } from '../..
  */
 const props = defineProps<{ panel: PluginPanelContext }>()
 
-const panel = usePanel(props.panel)
+const panel = usePanel(props.panel, { checkpoint: true })
 const { values: config, pickPath } = panel
-const { disabled, error, runOperation } = useOperationStatus(panel)
+const { disabled, error, report, runOperation } = useOperationStatus(panel)
 const t = (key: string) => translate(panel, key)
 
 const nameDraft = ref('')
@@ -71,17 +71,20 @@ watch(
 )
 
 function commit(group: string, fields: Record<string, PluginPanelValue>) {
-  void runOperation(async () => {
-    assertSaved(await panel.saveConfig(configChanges(group, fields)))
-  })
+  const apply = async () => {
+    assertSaved(await panel.saveConfig(configChanges(group, fields), panel.editPhase))
+  }
+  if (panel.editPhase) void apply().catch(report)
+  else void runOperation(apply)
 }
 
 function commitCdk(value: string) {
   cdkDraft.value = value
+  if (panel.editPhase) commit('Update', { MirrorChyanCDK: value })
 }
 
 function saveCdk() {
-  if (cdkDraft.value === cdk.value) return
+  if (panel.editPhase || cdkDraft.value === cdk.value) return
   commit('Update', { MirrorChyanCDK: cdkDraft.value })
 }
 
@@ -96,6 +99,7 @@ async function pickRoot() {
   if (!picked.path) return
   const next = picked.path
   pathDraft.value = next
+  if (panel.editPhase) return commit('Info', { RootPath: next })
   // 「目录里有没有 BetterGI.exe」由配置层校验（config.py 的 validate_root_path），
   // 不通过时保存会失败；此时把草稿退回已存值，避免界面显示一条未生效的路径。
   let saved = false
@@ -131,6 +135,7 @@ async function pickRoot() {
             </template>
             <a-input
               v-model:value="nameDraft"
+              @update:value="panel.editPhase && commit('Info', { Name: $event })"
               size="large"
               :placeholder="t('enterScriptName')"
               :disabled="disabled"
@@ -287,7 +292,8 @@ async function pickRoot() {
       <ScriptHardTimeoutField
         v-model:value="limits.hardTimeLimit"
         full-width
-        @save="commit('Run', { HardTimeLimit: limits.hardTimeLimit })"
+        @update:value="panel.editPhase && commit('Run', { HardTimeLimit: $event })"
+          @save="!panel.editPhase && commit('Run', { HardTimeLimit: limits.hardTimeLimit })"
       />
       <a-row :gutter="24">
         <a-col :span="8">
@@ -297,7 +303,8 @@ async function pickRoot() {
             :label="t('dailyLimit')"
             :hint="t('dailyLimitHint')"
             enhanced
-            @save="commit('Run', { ProxyTimesLimit: limits.dailyLimit })"
+            @change="panel.editPhase && commit('Run', { ProxyTimesLimit: $event })"
+          @save="!panel.editPhase && commit('Run', { ProxyTimesLimit: limits.dailyLimit })"
           />
         </a-col>
         <a-col :span="8">
@@ -307,7 +314,8 @@ async function pickRoot() {
             :label="t('retryLimit')"
             :hint="t('bettergiRetryLimitHint')"
             enhanced
-            @save="commit('Run', { RunTimesLimit: limits.retryLimit })"
+            @change="panel.editPhase && commit('Run', { RunTimesLimit: $event })"
+          @save="!panel.editPhase && commit('Run', { RunTimesLimit: limits.retryLimit })"
           />
         </a-col>
         <a-col :span="8">
@@ -317,7 +325,8 @@ async function pickRoot() {
             :label="t('runTimeout')"
             :hint="t('bettergiRunTimeoutHint')"
             enhanced
-            @save="commit('Run', { RunTimeLimit: limits.runTimeout })"
+            @change="panel.editPhase && commit('Run', { RunTimeLimit: $event })"
+          @save="!panel.editPhase && commit('Run', { RunTimeLimit: limits.runTimeout })"
           />
         </a-col>
       </a-row>
