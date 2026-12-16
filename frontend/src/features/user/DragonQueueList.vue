@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import {
   ClearOutlined,
   CopyOutlined,
+  DeleteOutlined,
   EditOutlined,
   HolderOutlined,
   PlusOutlined,
@@ -25,6 +26,8 @@ const emit = defineEmits<{
   rename: [row: Entry]
   copy: [row: Entry]
   remove: [row: Entry]
+  /** 批量移除：由页面统一做二次确认后调用 `queue.removeMany`。 */
+  removeMany: [rows: Entry[]]
 }>()
 
 const rows = computed({
@@ -34,14 +37,72 @@ const rows = computed({
 
 const movable = computed(() => !props.disabled && props.queue.editable.value)
 
-function pick(row: Entry) {
+/** 多选集合按行实例 uid 记录：同名多实例互不干扰。 */
+const markedUids = ref<Set<number>>(new Set())
+/** Shift 区间选择的锚点行 uid（普通/Ctrl 点击时更新）。 */
+const anchorUid = ref(-1)
+
+// 队列成员只由父级/composable 改；重建后同步清理已消失的 uid
+watch(
+  () => props.queue.rows.value.map(row => row.uid),
+  uids => {
+    const present = new Set(uids)
+    const kept = [...markedUids.value].filter(uid => present.has(uid))
+    if (kept.length !== markedUids.value.size) markedUids.value = new Set(kept)
+  },
+  { flush: 'sync' }
+)
+
+const markedRows = computed<Entry[]>(() =>
+  props.queue.rows.value.filter(row => markedUids.value.has(row.uid))
+)
+/** 选中多于 1 行时才展示批量操作条（与 v5.10.0-beta.1 同口径）。 */
+const hasMarked = computed(() => markedRows.value.length > 1)
+
+function clearMarked() {
+  markedUids.value = new Set()
+  anchorUid.value = -1
+}
+
+/** 行点击：普通=选中看详情并设锚点；Ctrl=逐个切换；Shift=锚点行到当前行区间。 */
+function pick(row: Entry, index: number, event: MouseEvent) {
   if (!props.queue.editable.value) return
+  if (event.shiftKey) {
+    const from = props.queue.rows.value.findIndex(item => item.uid === anchorUid.value)
+    if (from < 0) {
+      anchorUid.value = row.uid
+      markedUids.value = new Set([row.uid])
+      props.queue.selectedUid.value = row.uid
+      return
+    }
+    const lo = Math.min(from, index)
+    const hi = Math.max(from, index)
+    markedUids.value = new Set(
+      props.queue.rows.value.slice(lo, hi + 1).map(item => item.uid)
+    )
+    return
+  }
+  if (event.ctrlKey || event.metaKey) {
+    anchorUid.value = row.uid
+    const next = new Set(markedUids.value)
+    if (next.has(row.uid)) next.delete(row.uid)
+    else next.add(row.uid)
+    markedUids.value = next
+    return
+  }
+  markedUids.value = new Set()
+  anchorUid.value = row.uid
   props.queue.selectedUid.value = row.uid
 }
 
 function remove(row: Entry) {
   if (!movable.value) return
   emit('remove', row)
+}
+
+function removeMarked() {
+  if (!movable.value || !markedRows.value.length) return
+  emit('removeMany', markedRows.value)
 }
 </script>
 
@@ -70,6 +131,26 @@ function remove(row: Entry) {
       </a-space>
     </div>
 
+    <!-- 多选批量条：选中多于 1 行时出现（与 v5.10.0-beta.1 同口径） -->
+    <div v-if="hasMarked" class="bettergi-groups-multi-bar">
+      <span class="bettergi-groups-multi-label">
+        {{ t('bettergiMultiSelected') }}
+        <a-tag size="small">{{ markedRows.length }}</a-tag>
+      </span>
+      <a-space size="small">
+        <a-button size="small" :disabled="!movable" @click="queue.setEnabled(markedRows, true)">
+          {{ t('bettergiMultiEnable') }}
+        </a-button>
+        <a-button size="small" :disabled="!movable" @click="queue.setEnabled(markedRows, false)">
+          {{ t('bettergiMultiDisable') }}
+        </a-button>
+        <a-button size="small" danger :disabled="!movable" @click="removeMarked">
+          <template #icon><DeleteOutlined /></template>
+          {{ t('bettergiMultiRemove') }}
+        </a-button>
+      </a-space>
+    </div>
+
     <NoData v-if="!rows.length" :description="t('emptyQueue')" />
     <draggable
       v-else
@@ -83,14 +164,15 @@ function remove(row: Entry) {
       drag-class="group-row-drag"
       class="bettergi-groups-list"
     >
-      <template #item="{ element }: { element: Entry }">
+      <template #item="{ element, index }: { element: Entry; index: number }">
         <div
           class="group-row"
           :class="{
             'group-row-selected': queue.selectedUid.value === element.uid,
+            'group-row-multi': markedUids.has(element.uid),
             'group-row-disabled': !movable,
           }"
-          @click="pick(element)"
+          @click="pick(element, index, $event)"
           @contextmenu.prevent="remove(element)"
         >
           <div class="group-row-drag-area">
@@ -288,5 +370,29 @@ function remove(row: Entry) {
 
 .group-row-capsule.disabled {
   pointer-events: none;
+}
+
+/* 多选态：左侧主色条（与 v5.10.0-beta.1 的 outline + inset shadow 同观感） */
+.group-row-multi {
+  background: var(--ant-color-primary-bg);
+  box-shadow: inset 2px 0 0 var(--ant-color-primary);
+}
+
+.bettergi-groups-multi-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-fill-quaternary);
+}
+
+.bettergi-groups-multi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ant-color-text-secondary);
 }
 </style>

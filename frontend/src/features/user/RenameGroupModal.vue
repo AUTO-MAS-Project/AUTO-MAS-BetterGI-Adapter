@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Entry } from '../../shared/queue'
+import { usePopupContainer } from '../../shared/popup'
+
+const pluginPopupContainer = usePopupContainer()
 
 const props = defineProps<{
   open: boolean
@@ -53,6 +56,7 @@ function cancel() {
 
 <template>
   <a-modal
+    :get-container="pluginPopupContainer"
     :open="open"
     :title="title"
     :ok-text="t('bettergiRenameOk')"

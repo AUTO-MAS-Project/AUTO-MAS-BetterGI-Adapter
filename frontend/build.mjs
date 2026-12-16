@@ -1,7 +1,13 @@
 import { resolve } from 'node:path'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import vue from '@vitejs/plugin-vue'
-import { build } from 'vite'
+
+// Vue SFC 的模板按构建进程的 NODE_ENV 选择 dev/prod 编译（Vite 的 config.isProduction 与
+// compiler-sfc 的 isNodeProd 都在模块加载时读取）。CI 未设置 NODE_ENV 时会走 dev 分支，
+// 产物多出模板注释节点、与本地 NODE_ENV=production 的构建不一致 → 先固定环境，
+// 再动态加载 vite / plugin-vue，保证各环境产物可逐字节比较。
+process.env.NODE_ENV = 'production'
+const { default: vue } = await import('@vitejs/plugin-vue')
+const { build } = await import('vite')
 
 const outDir = resolve(import.meta.dirname, '../src/bettergi_adapter/ui')
 
@@ -18,6 +24,7 @@ const globals = {
   '@auto-mas/host': '__AUTO_MAS_HOST__.host',
   '@auto-mas/ui': '__AUTO_MAS_HOST__.ui',
   '@auto-mas/blocks': '__AUTO_MAS_HOST__.blocks',
+  '@auto-mas/controls': '__AUTO_MAS_HOST__.controls',
   vuedraggable: '__AUTO_MAS_HOST__.vuedraggable',
   dayjs: '__AUTO_MAS_HOST__.dayjs',
 }
@@ -33,6 +40,9 @@ for (const { name, entry } of entries) {
     configFile: false,
     root: import.meta.dirname,
     publicDir: false,
+    // SFC 模板的 dev/prod 编译取决于构建进程的 NODE_ENV（CI 未设置时走 dev 分支，
+    // 产物会多出模板注释节点、与本地 NODE_ENV=production 的构建不一致）。环境已在文件
+    // 顶部固定为 production，这里保留默认 vue() 即可，保证各环境产物逐字节可比。
     plugins: [vue()],
     define: {
       'process.env.NODE_ENV': JSON.stringify('production'),

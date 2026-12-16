@@ -25,7 +25,6 @@ from typing import (
 )
 from uuid import UUID
 
-from auto_mas_core.host.core import TaskManager
 from auto_mas_core.host.models_schema import (
     ComboBoxItem,
     ComboBoxOut,
@@ -62,6 +61,13 @@ class BetterGIOneDragonSettingsOut(OutBase):
     )
 
 
+class BetterGIPlanStepIn(BaseModel):
+    """一条龙 Plan 里单个步骤的启用状态（批量写入用）"""
+
+    name: str = Field(..., description="步骤名（形如 自动秘境 / 自动秘境-3）")
+    enabled: bool = Field(True, description="是否启用")
+
+
 class BetterGIOneDragonSettingsIn(BaseModel):
     """BetterGI 一条龙设置项写入请求"""
 
@@ -74,6 +80,50 @@ class BetterGIOneDragonSettingsIn(BaseModel):
     )
     settings: Dict[str, Any] = Field(
         default_factory=dict, description="要覆盖写入的设置项（camelCase 键）"
+    )
+
+
+class BetterGISharedFieldsIn(BaseModel):
+    """托管级共享配置字段写入请求（shared 来源账号页用）"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="发起保存的账号ID（必须处于 shared 来源）")
+    settings: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="要覆盖写入的共享字段（只接受 Groups/CustomGroups/Teams/Queue/Plan 等白名单键）",
+    )
+
+
+class BetterGICopyTaskConfigIn(BaseModel):
+    """任务配置复制请求（shared ⇄ independent，方向由账号当前来源决定）"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="所属账号ID")
+
+
+class BetterGICopyTaskConfigOut(OutBase):
+    """任务配置复制结果"""
+
+    source: str = Field("", description="源来源（shared / independent）")
+    target: str = Field("", description="目标来源（shared / independent）")
+    fields: int = Field(0, description="复制的任务字段数")
+    files: int = Field(0, description="复制的副本文件数")
+
+
+class BetterGIBossClaimCountOut(OutBase):
+    """首领讨伐「成功领奖次数限制」：当前累计/上限"""
+
+    count: int = Field(0, description="当前已累计成功领奖次数")
+    limit: int = Field(0, description="累计成功领奖上限（0=不限）")
+
+
+class BetterGIBossClaimCountResetIn(BaseModel):
+    """清空某首领实例的累计成功领奖次数"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="所属账号ID")
+    groupName: str = Field(
+        ..., description="右栏当前实例名（形如 自动首领讨伐 / 自动首领讨伐-3）"
     )
 
 
@@ -162,6 +212,28 @@ class BetterGIDomainCatalogOut(OutBase):
     )
     source: Optional[str] = Field(
         default=None, description="数据来源文件绝对路径（缺省为空）"
+    )
+
+
+class BetterGIAutoBossCatalogItem(BaseModel):
+    """自动首领讨伐的可选首领（来源：BetterGI 路径资产文件名）"""
+
+    name: str = Field(
+        ...,
+        description="首领名（即 BGI AutoBossName 取值，与其路径资产文件名前缀一致）",
+    )
+    region: str = Field(default="", description="所在地区；未收录时为「未归类」")
+
+
+class BetterGIAutoBossCatalogOut(OutBase):
+    """BetterGI 自动首领讨伐首领候选"""
+
+    data: List[BetterGIAutoBossCatalogItem] = Field(
+        default_factory=list, description="首领候选列表（按地区分组顺序）"
+    )
+    source: Optional[str] = Field(
+        default=None,
+        description="来源目录绝对路径（路径资产缺失、回落到内置清单时为空）",
     )
 
 
@@ -255,6 +327,25 @@ class BetterGIGameInfoOut(OutBase):
     source: Optional[Literal["用户", "全局"]] = Field(
         default=None, description="生效路径来源"
     )
+
+
+BetterGIOpenTarget = Literal[
+    "repo",
+    "jsScript",
+    "autoPathing",
+    "oneDragon",
+    "scriptGroup",
+    "keyMouseScript",
+    "autoFight",
+    "exe",
+]
+
+
+class BetterGIOpenPathIn(BaseModel):
+    """打开 BetterGI 目录 / 启动主程序（只传固定键，不传路径）"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    key: BetterGIOpenTarget = Field(..., description="目标键（固定枚举）")
 
 
 router = APIRouter()
@@ -692,6 +783,42 @@ async def get_bettergi_script_dirs_api(scriptId: str) -> BetterGIScriptDirsOut:
         )
 
 
+@router.post(
+    "/bettergi/open-path",
+    tags=["BetterGI"],
+    summary="在资源管理器中打开 BetterGI 目录，或启动 BetterGI 主程序",
+    response_model=OutBase,
+    status_code=200,
+)
+async def open_bettergi_path_api(req: BetterGIOpenPathIn = Body(...)) -> OutBase:
+    """按固定键打开 BetterGI 常用目录，或启动 BetterGI 本体。
+
+    刻意让调用方只能传 ``key``：目标一律由后端按该托管的 ``RootPath`` 现算，前端无法
+    让宿主打开自己指定的路径或程序。``exe`` 对应「打开 BetterGI」——其 GUI 内含
+    调度器/一条龙入口。
+
+    不声明 ``x-auto-mas-mcp``：这是会在桌面弹出窗口 / 启动程序的本地副作用操作，
+    不开放给 MCP 工具面。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        target = bettergi_api.open_script_path(req.scriptId, req.key)
+        return OutBase(code=200, status="success", message=f"已打开 {target}")
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"open_bettergi_path_api失败: {type(e).__name__}: {e}"
+        )
+        return OutBase(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
 @router.get(
     "/bettergi/auto-pathing-tree",
     tags=["BetterGI"],
@@ -821,6 +948,216 @@ async def save_bettergi_one_dragon_settings_api(
         )
 
 
+@router.get(
+    "/bettergi/one-dragon/shared-fields",
+    tags=["BetterGI"],
+    summary="读取托管级共享配置字段（shared 来源账号页投影用）",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def get_bettergi_shared_fields_api(
+    scriptId: str, userId: str
+) -> BetterGIOneDragonSettingsOut:
+    """返回托管 ``Shared`` 段的任务字段（含播种标记）。
+
+    仅 ``info.mode = shared`` 的账号可读；账号页据此把任务区渲染成共享配置，
+    避免读到该账号自己的（切来源前遗留的）独立字段。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.read_shared_fields(scriptId, userId)
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message=f"共享配置共 {len(data)} 项字段",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_shared_fields_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data={},
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/shared-fields",
+    tags=["BetterGI"],
+    summary="保存托管级共享配置字段",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def save_bettergi_shared_fields_api(
+    req: BetterGISharedFieldsIn = Body(...),
+) -> BetterGIOneDragonSettingsOut:
+    """把账号页（shared 来源）的任务字段写入托管共享配置。
+
+    只接受共享白名单字段；写入后所有使用共享配置的账号立即生效。
+    非 shared 来源账号调用返回错误（避免把独立配置误写进共享段）。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = await bettergi_api.save_shared_fields(
+            req.scriptId, req.userId, req.settings
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message=f"已保存 {len(req.settings)} 项共享配置字段",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"save_bettergi_shared_fields_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data={},
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/copy-task-config",
+    tags=["BetterGI"],
+    summary="把任务配置复制到另一来源（共享 ⇄ 独立）",
+    response_model=BetterGICopyTaskConfigOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def copy_bettergi_task_config_api(
+    req: BetterGICopyTaskConfigIn = Body(...),
+) -> BetterGICopyTaskConfigOut:
+    """按账号当前来源决定方向：shared → 独立配置、independent → 共享配置。
+
+    复制会**覆盖**目标侧的共享字段与同名副本文件（目标侧独有文件保留）；
+    复制前自动在账号池归档一份当前配置，误操作可经「配置恢复」找回。
+    原生来源没有可复制的 MAS 配置，返回 400。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = await bettergi_api.copy_task_config(req.scriptId, req.userId)
+        return BetterGICopyTaskConfigOut(
+            code=200,
+            status="success",
+            message=(
+                f"已复制任务配置（{data.get('fields', 0)} 项字段、"
+                f"{data.get('files', 0)} 个副本文件）"
+            ),
+            **data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"copy_bettergi_task_config_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGICopyTaskConfigOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
+@router.get(
+    "/bettergi/one-dragon/boss-claim-count",
+    tags=["BetterGI"],
+    summary="获取首领讨伐的累计成功领奖次数与上限",
+    response_model=BetterGIBossClaimCountOut,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def get_bettergi_boss_claim_count_api(
+    scriptId: str, userId: str, groupName: str = ""
+) -> BetterGIBossClaimCountOut:
+    """返回某首领实例的「当前已累计成功领奖次数」与「累计上限」。
+
+    计数由 MAS 维护（执行层按日志还原），上限按实例从 Plan settings 回显；
+    原生来源（不覆写）模式下不生效，返回 0。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.read_boss_claim_count(
+            scriptId, userId, group_name=groupName
+        )
+        return BetterGIBossClaimCountOut(
+            code=200,
+            status="success",
+            message="累计领奖次数读取成功",
+            count=int(data.get("count", 0)),
+            limit=int(data.get("limit", 0)),
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_boss_claim_count_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIBossClaimCountOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            count=0,
+            limit=0,
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/boss-claim-count/reset",
+    tags=["BetterGI"],
+    summary="清空首领讨伐某实例的累计成功领奖次数",
+    response_model=OutBase,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def reset_bettergi_boss_claim_count_api(
+    req: BetterGIBossClaimCountResetIn = Body(...),
+) -> OutBase:
+    """清空累计次数（幂等）：只改 MAS 自有状态，不触碰 BGI 配置。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        previous = await bettergi_api.reset_boss_claim_count(
+            req.scriptId, req.userId, group_name=req.groupName
+        )
+        return OutBase(
+            code=200,
+            status="success",
+            message=f"已清空累计成功领奖次数（原 {previous} 次）",
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"reset_bettergi_boss_claim_count_api失败: {type(e).__name__}: {e}"
+        )
+        return OutBase(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
 @router.post(
     "/bettergi/one-dragon/plan/step-enabled",
     tags=["BetterGI"],
@@ -862,6 +1199,49 @@ async def set_one_dragon_plan_step_enabled(
     except Exception as e:
         logger.opt(exception=True).warning(
             f"set_one_dragon_plan_step_enabled失败: {type(e).__name__}: {e}"
+        )
+        return OutBase(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
+@router.post(
+    "/bettergi/one-dragon/plan/steps-enabled",
+    tags=["BetterGI"],
+    summary="批量设置一条龙 Plan 步骤启用状态（整批单次写入）",
+    response_model=OutBase,
+    status_code=200,
+    openapi_extra={"x-auto-mas-mcp": True},
+)
+async def set_one_dragon_plan_steps_enabled(
+    scriptId: str = Query(...),
+    userId: str = Query(...),
+    steps: List[BetterGIPlanStepIn] = Body(...),
+) -> OutBase:
+    """一次请求改多个步骤的启用状态，整批合并成**一次** Plan 写入。
+
+    批量启停（队列多选后的启用/禁用）必须走这里：逐条调用 `step-enabled` 会在中途
+    失败时留下「部分已落库」的状态，而前端只能整体回滚界面，界面与磁盘就对不上了。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        applied = await bettergi_api.set_plan_steps_enabled(
+            scriptId, userId, [(step.name, step.enabled) for step in steps]
+        )
+        return OutBase(
+            code=200,
+            status="success",
+            message=f"已更新 {applied} 个步骤",
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"set_one_dragon_plan_steps_enabled失败: {type(e).__name__}: {e}"
         )
         return OutBase(
             code=400
@@ -1071,6 +1451,47 @@ async def get_bettergi_domain_catalog_api(
         )
 
 
+@router.get(
+    "/bettergi/boss-catalog",
+    tags=["BetterGI"],
+    summary="获取 BetterGI 自动首领讨伐的可选首领",
+    response_model=BetterGIAutoBossCatalogOut,
+    status_code=200,
+)
+async def get_bettergi_auto_boss_catalog_api(
+    scriptId: str,
+) -> BetterGIAutoBossCatalogOut:
+    """返回自动首领讨伐的可选首领（名 + 地区）。
+
+    数据源：BetterGI 路径资产 ``GameTask/AutoBoss/Assets/Pathing`` 的文件名——每个可讨伐
+    首领都带一份，文件名前缀即配置里要写的 ``AutoBossName``。BGI 新增首领后前端无需改代码
+    即可选到（地区未知的归入「未归类」）。目录缺失时回落内置清单，保证候选不为空。
+    """
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        source, items = bettergi_api.read_auto_boss_catalog(scriptId)
+        data = [BetterGIAutoBossCatalogItem(**item) for item in items]
+        return BetterGIAutoBossCatalogOut(
+            code=200,
+            status="success",
+            message=f"共 {len(data)} 个首领",
+            data=data,
+            source=source or None,
+        )
+    except Exception as e:
+        return BetterGIAutoBossCatalogOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {str(e)}",
+            data=[],
+            source=None,
+        )
+
+
 @router.post(
     "/bettergi/script-group/save",
     tags=["BetterGI"],
@@ -1182,22 +1603,38 @@ def _editor_account(script_id: UUID, user_id: UUID):
 
 @panel_router.get("/user/{script_id}/{user_id}")
 async def get_editor_context(script_id: UUID, user_id: UUID):
+    from .tools import config_source
+
     script, user = _editor_account(script_id, user_id)
+    # 存量/手工改过的配置（加载时不触发来源钩子）以 shared 打开时先补一次播种
+    await config_source.ensure_shared_seed(script, user)
     path = client_executable_path(user)
+    shared = (
+        config_source.shared_field_payload(script.Shared)
+        if config_source.is_shared(user)
+        else None
+    )
     return {
         "base": user.info.mode,
+        "owner": config_source.config_owner(script, user),
+        "shared": shared,
+        # 使用共享配置的账号数（含当前账号）：横幅据此提示改动影响范围
+        "sharedAccounts": sum(
+            1 for item in script.users.values() if config_source.is_shared(item)
+        ),
         "rootConfigured": script.Info.RootPath is not None,
         "gamePath": str(path) if path is not None else "",
-        "plan": user.OneDragon.Plan,
+        "plan": config_source.task_fields(script, user).Plan,
     }
 
 
 @panel_router.post("/user/{script_id}/{user_id}/update")
 async def start_game_update(script_id: UUID, user_id: UUID):
+    from auto_mas_core import TaskMode
+    from auto_mas_core.host.core import TaskManager
+
     _editor_account(script_id, user_id)
     try:
-        from auto_mas_core import TaskMode
-
         task_id = await TaskManager.start(
             TaskMode.SCRIPT_CONFIG,
             {
@@ -1214,6 +1651,8 @@ async def start_game_update(script_id: UUID, user_id: UUID):
 
 
 def _game_update_snapshot(script_id: UUID, user_id: UUID, task_id: UUID):
+    from auto_mas_core.host.core import TaskManager
+
     _editor_account(script_id, user_id)
     tree = TaskManager.get_task(task_id)
     if tree is not None:
@@ -1237,6 +1676,8 @@ async def get_game_update(script_id: UUID, user_id: UUID, task_id: UUID):
 
 @panel_router.post("/user/{script_id}/{user_id}/update/{task_id}/stop")
 async def stop_game_update(script_id: UUID, user_id: UUID, task_id: UUID):
+    from auto_mas_core.host.core import TaskManager
+
     snapshot = _game_update_snapshot(script_id, user_id, task_id)
     if snapshot["status"] in ("pending", "running"):
         await TaskManager.stop(task_id)

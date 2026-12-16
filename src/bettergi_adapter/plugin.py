@@ -1,13 +1,12 @@
 """注册 BetterGI 的托管、账号、维护操作和原有编辑接口。"""
 
 from auto_mas_core import Config, ScriptAdapterPlugin, ScriptTypeDecl, TaskMode
-from auto_mas_core.host.utils import IS_ELEVATED
 from fastapi import APIRouter
 
 from .api import panel_router
 from .api import router as editor_router
 from .config import BetterGIConfig, BetterGIUserConfig
-from .manager import BetterGIExpander
+from .manager import BetterGIExpander, execution_session_prepare
 from .tools.restore_service import RESTORE_POOLS
 
 router = APIRouter()
@@ -17,10 +16,8 @@ router.include_router(
 router.include_router(panel_router, prefix="/api/plugin/bettergi_adapter")
 
 
-def supports_desktop_session(config):
-    return (
-        not config.Run.UseAdmin or IS_ELEVATED
-    ) and not config.Update.TakeoverEnabled
+def execution_session_check(config, context):
+    return None
 
 
 class Plugin(ScriptAdapterPlugin):
@@ -36,7 +33,8 @@ class Plugin(ScriptAdapterPlugin):
             TaskMode.SCRIPT_VIEW,
         ),
         activity_game="genshin",
-        desktop_session=supports_desktop_session,
+        execution_session_check=execution_session_check,
+        execution_session_prepare=execution_session_prepare,
         restore_pools=tuple(RESTORE_POOLS),
     )
 
