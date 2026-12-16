@@ -292,8 +292,8 @@ async function pickRoot() {
       <ScriptHardTimeoutField
         v-model:value="limits.hardTimeLimit"
         full-width
-        @update:value="panel.editPhase && commit('Run', { HardTimeLimit: $event })"
-          @save="!panel.editPhase && commit('Run', { HardTimeLimit: limits.hardTimeLimit })"
+        @update:value="panel.editPhase && commit('Run', { HardTimeLimit: $event ?? 120 })"
+        @save="!panel.editPhase && commit('Run', { HardTimeLimit: limits.hardTimeLimit })"
       />
       <a-row :gutter="24">
         <a-col :span="8">
@@ -304,7 +304,7 @@ async function pickRoot() {
             :hint="t('dailyLimitHint')"
             enhanced
             @change="panel.editPhase && commit('Run', { ProxyTimesLimit: $event })"
-          @save="!panel.editPhase && commit('Run', { ProxyTimesLimit: limits.dailyLimit })"
+            @save="!panel.editPhase && commit('Run', { ProxyTimesLimit: limits.dailyLimit })"
           />
         </a-col>
         <a-col :span="8">
@@ -315,7 +315,7 @@ async function pickRoot() {
             :hint="t('bettergiRetryLimitHint')"
             enhanced
             @change="panel.editPhase && commit('Run', { RunTimesLimit: $event })"
-          @save="!panel.editPhase && commit('Run', { RunTimesLimit: limits.retryLimit })"
+            @save="!panel.editPhase && commit('Run', { RunTimesLimit: limits.retryLimit })"
           />
         </a-col>
         <a-col :span="8">
@@ -326,7 +326,7 @@ async function pickRoot() {
             :hint="t('bettergiRunTimeoutHint')"
             enhanced
             @change="panel.editPhase && commit('Run', { RunTimeLimit: $event })"
-          @save="!panel.editPhase && commit('Run', { RunTimeLimit: limits.runTimeout })"
+            @save="!panel.editPhase && commit('Run', { RunTimeLimit: limits.runTimeout })"
           />
         </a-col>
       </a-row>
