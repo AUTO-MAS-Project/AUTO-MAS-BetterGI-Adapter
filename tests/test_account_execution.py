@@ -103,6 +103,9 @@ def test_materialized_queue_preserves_switches_and_instance_copies(tmp_path, man
             PartyName="", DailyRewardPartyName="", AutoBossStrategyName=""
         )
     )
+    # 运行期字段视图与配置 owner 由 __init__ 解析；手工构造时按「独立来源」补齐
+    worker.od_fields = worker.cur_user_config.OneDragon
+    worker.config_owner = uid
     worker.use_mas_config = worker.use_execution_layer = worker.custom_exec_enabled = (
         True
     )
@@ -252,9 +255,8 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
 
 @pytest.mark.parametrize("submit_plan", [False, True])
 def test_queue_update_keeps_submitted_plan_edits(tmp_path, submit_plan):
-    from bettergi_adapter.api_service import prepare_user_update
+    from bettergi_adapter.api_service import normalize_user_queue
 
-    script = SimpleNamespace(uid=uuid4(), Info=SimpleNamespace(RootPath=str(tmp_path)))
     old = [
         {"uid": "domain", "name": "自动秘境", "settings": {"domainName": "old"}},
         {"uid": "boss", "name": "自动首领讨伐", "settings": {}},
@@ -273,7 +275,7 @@ def test_queue_update_keeps_submitted_plan_edits(tmp_path, submit_plan):
     }
     if submit_plan:
         od["Plan"] = plan([{**old[0], "settings": {"domainName": "new"}}, old[1]])
-    prepare_user_update(script, user, data={"OneDragon": od})
+    normalize_user_queue(user, od)
     steps = json.loads(od["Plan"])["steps"]
     assert [(step["uid"], step["settings"]["domainName"]) for step in steps] == [
         ("domain", "new" if submit_plan else "old")
@@ -313,6 +315,51 @@ async def test_execution_failure_keeps_completed_daily_count_and_partial_status(
     assert worker.cur_user_config.Data.LastProxyStatus == "失败"
     assert worker.cur_user_config.Data.ProxyTimes == 1
     assert worker.cur_user_config.Info.RemainedDay == 1
+
+
+async def test_close_game_failure_preserves_completed_history(monkeypatch):
+    mod = importlib.import_module("bettergi_adapter.AutoProxy")
+    worker = object.__new__(AutoProxyTask)
+    log = SimpleNamespace(
+        status="Success!", content=["一条龙和配置组任务结束"], phase="一条龙"
+    )
+    worker.cur_user_item = SimpleNamespace(
+        name="test",
+        log_record=[log],
+        iter_history_logs=lambda: [(datetime.now(timezone.utc), log)],
+        set_state=AsyncMock(),
+    )
+    worker.cur_user_config = SimpleNamespace(
+        Data=SimpleNamespace(ProxyTimes=0, LastProxyStatus=""),
+        Info=SimpleNamespace(RemainedDay=2),
+        commit=AsyncMock(),
+    )
+    worker.script_info = SimpleNamespace(name="test")
+    worker.cur_user_uid = uuid4()
+    worker.task_info = SimpleNamespace()
+    worker.history = SimpleNamespace(
+        begin_user_history_capture=lambda *args, **kwargs: None,
+        save_user_history=AsyncMock(),
+    )
+    worker.log_monitor = None
+    worker.run_complete = True
+    worker.cancelled = worker.drop_statistics_enabled = False
+    worker.partial_failed_steps = 0
+    worker.execution_failure_summary = ""
+    worker.push_log_mode = "关闭"
+    worker.kill_managed_process = AsyncMock()
+    worker._close_game = AsyncMock(side_effect=RuntimeError("目标进程已退出"))
+    worker.run_user_scripts_after = AsyncMock()
+    worker._native_one_dragon_task_names = lambda: []
+    worker._restore_one_dragon_config = lambda: None
+    push_report = AsyncMock()
+    monkeypatch.setattr(mod.Notify, "push_statistics_report", push_report)
+
+    await worker.finish_account()
+    records = worker.history.save_user_history.await_args.args[0]
+    assert [record.status for record in records] == ["success"]
+    assert worker.cur_user_config.Data.ProxyTimes == 1
+    push_report.assert_awaited_once()
 
 
 def test_restore_stygian_copy():
@@ -423,6 +470,8 @@ def test_group_editor_limits_fields_and_keeps_upstream_extensions(
     monkeypatch.setattr(api_service, "_bettergi_script_config", lambda sid: None)
     monkeypatch.setattr(api_service, "_bettergi_user_id", lambda *args: uid)
     monkeypatch.setattr(api_service, "_bettergi_root", lambda config: tmp_path)
+    # owner 解析另测（test_shared_config）：这里只验证字段白名单与上游扩展保留
+    monkeypatch.setattr(api_service, "_config_owner", lambda *args: uid)
     directory = tmp_path / "User" / "ScriptGroup"
     directory.mkdir(parents=True)
     data = {

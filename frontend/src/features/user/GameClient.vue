@@ -4,6 +4,7 @@ import { StopOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
 import { AppModal, FieldLabelWithHint } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
 import { assertSaved, configChanges } from '../../shared/operations'
+import { usePopupContainer } from '../../shared/popup'
 
 /**
  * 游戏客户端：对齐 v5.10.0-beta.1 `BettergiGameClientSection.vue`。
@@ -17,6 +18,8 @@ const props = defineProps<{
 }>()
 
 const { panel, context, get, runOperation, request, editorPath, report } = props.editor
+/** 检查更新弹窗也挂到当前面板的弹层槽：日志区样式按插件根作用域写，挂 body 命中不到。 */
+const pluginPopupContainer = usePopupContainer()
 const { values: config, configRevision: revision, pickPath } = panel
 
 
@@ -306,6 +309,7 @@ function commitResource(value: unknown) {
   <AppModal
     v-model:open="updateOpen"
     :title="t('checkUpdates')"
+    :get-container="pluginPopupContainer"
     :footer="running || snapshot ? 'close' : 'confirm'"
     :ok-text="t('confirm')"
     :cancel-text="t('cancel')"

@@ -17,6 +17,7 @@
 #   along with AUTO-MAS. If not, see <https://www.gnu.org/licenses/>.
 
 from .backup_archive import (
+    archive_copy_target_backup,
     archive_mas_backup,
     archive_mas_runtime_backup,
     archive_native_backup,
@@ -29,14 +30,17 @@ from .backup_archive import (
     list_mas_backups,
     list_native_backups,
     mas_backup_root,
+    mas_owner_dir,
     mas_user_dir,
     read_overlay_sidecar,
     read_overlay_values,
     restore_mas_backup,
     restore_native_backup,
+    split_overlay,
 )
 
 __all__ = [
+    "archive_copy_target_backup",
     "archive_mas_backup",
     "archive_mas_runtime_backup",
     "archive_native_backup",
@@ -49,9 +53,11 @@ __all__ = [
     "list_mas_backups",
     "list_native_backups",
     "mas_backup_root",
+    "mas_owner_dir",
     "mas_user_dir",
     "read_overlay_sidecar",
     "read_overlay_values",
     "restore_mas_backup",
     "restore_native_backup",
+    "split_overlay",
 ]
