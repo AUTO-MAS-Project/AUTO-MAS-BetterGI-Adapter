@@ -1,0 +1,50 @@
+name: 前端产物闸门
+
+# 插件把打包结果（src/bettergi_adapter/ui/*.js|*.css）当源码提交，宿主直接加载。
+# 这里保证两件事：产物是当前前端源码构建出来的；三语种词条键集一致。
+
+on:
+  push:
+    paths:
+      - "frontend/**"
+      - "src/bettergi_adapter/ui/**"
+      - "src/bettergi_adapter/i18n/**"
+      - ".github/workflows/frontend.yml"
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "src/bettergi_adapter/ui/**"
+      - "src/bettergi_adapter/i18n/**"
+      - ".github/workflows/frontend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  artifacts:
+    name: 类型检查与产物一致性
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # check:artifacts 用 `git show HEAD:` 读已提交产物，HEAD 在本地即可，无需全历史
+          fetch-depth: 1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装前端依赖
+        working-directory: frontend
+        run: npm ci --include=dev
+      - name: 类型检查
+        working-directory: frontend
+        run: npm run typecheck
+      - name: 词条键集一致
+        working-directory: frontend
+        run: node scripts/locales.mjs
+      - name: 产物与源码同步
+        working-directory: frontend
+        # 构建 → 按首次出现顺序归一 scoped 样式 id → 与 HEAD 里的产物逐字节比较。
+        # 失败时说明改了 frontend/src 却没提交重建后的产物（或反过来）。
+        run: npm run check:artifacts
