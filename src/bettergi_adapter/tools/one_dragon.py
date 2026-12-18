@@ -49,6 +49,7 @@ from bettergi_adapter.constants import (
     ACCOUNT_SWITCH_GROUP,
 )
 from bettergi_adapter.tools.one_dragon_plan import BUILTIN_COMBAT_STEP_NAMES
+from bettergi_adapter.tools.serenitea_pot import normalize_serenitea_purchase
 
 read_file = _utils_io.read_file
 write_file = _utils_io.write_file
@@ -3032,6 +3033,49 @@ def read_user_one_dragon_settings(
     )
 
 
+def _validated_user_one_dragon_settings(
+    config: dict[str, Any], settings: dict[str, Any]
+) -> dict[str, Any]:
+    """按当前配置校验本次设置，未改动的旧值原样带回。
+
+    右栏保存会提交整份设置快照，而旧版本曾生成「仅商品、无购买日期」的
+    洞天百宝数组。该旧值未改动时不能拦住其他无关设置，也不能替用户补日期；
+    只有本次相对当前配置确实改了 ``SecretTreasureObjects``，才按新值严格
+    校验并规范化。
+    """
+
+    values = dict(settings or {})
+    if "SecretTreasureObjects" in values:
+        incoming = values["SecretTreasureObjects"]
+        if incoming != config.get("SecretTreasureObjects"):
+            # 洞天百宝购买配置是「[购买日期, ...商品]」的位置编码数组。只接受
+            # 原生能消费的新值，日期后无商品时归为 []；未改动的旧值不在此列。
+            values["SecretTreasureObjects"] = normalize_serenitea_purchase(incoming)
+    return values
+
+
+def prepare_user_one_dragon_settings(
+    root: Path,
+    script_id: str,
+    user_id: str,
+    config_name: str,
+    settings: dict[str, Any],
+    *,
+    owner: str | None = None,
+) -> dict[str, Any]:
+    """在写 Plan 或副本等任何持久化之前，预检本次右栏设置。
+
+    返回值可直接交给 ``_commit_combat_settings`` / ``write_user_one_dragon_settings``。
+    非法的新购物配置在这里抛 ``ValueError``，调用方据此在任何写入前中止；
+    未改动的旧数组保持原样，避免升级后无法保存其他设置或被静默改成消费。
+    """
+
+    config = _seed_user_one_dragon_config(
+        root, script_id, user_id, config_name, owner=owner
+    )
+    return _validated_user_one_dragon_settings(config, settings)
+
+
 def write_user_one_dragon_settings(
     root: Path,
     script_id: str,
@@ -3050,7 +3094,8 @@ def write_user_one_dragon_settings(
     config = _seed_user_one_dragon_config(
         root, script_id, user_id, config_name, owner=owner
     )
-    for key, value in (settings or {}).items():
+    values = _validated_user_one_dragon_settings(config, settings)
+    for key, value in values.items():
         if key in _ONE_DRAGON_SETTING_SET:
             config[key] = value
     # 兜底：确保关键结构字段存在（minimal/空种子情况）

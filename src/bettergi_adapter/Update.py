@@ -18,9 +18,8 @@
 
 from contextlib import suppress
 
-from auto_mas_core import ScriptConfigWorker
+from auto_mas_core import ScriptConfigWorker, protocol
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.task_proxy_helpers import push_dispatch_log
 from auto_mas_core.host.utils import get_logger
