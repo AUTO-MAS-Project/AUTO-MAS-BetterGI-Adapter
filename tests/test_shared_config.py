@@ -228,6 +228,51 @@ async def test_shared_right_pane_settings_write_default_copy(monkeypatch, tmp_pa
     assert not account_copy.exists()
 
 
+async def test_shared_teapot_purchase_day_is_written_to_default_copy(
+    monkeypatch, tmp_path
+):
+    """尘歌壶购买日期首项与商品顺序原样落到共享副本，非法旧格式不能保存。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    purchase = ["星期四", "须臾树脂", "祝圣精华"]
+
+    await api_service.save_one_dragon_settings(
+        sid,
+        uid,
+        config_name=one_dragon.launch_slot_name(),
+        group_name="领取尘歌壶奖励",
+        settings={
+            "SereniteaPotTpType": "尘歌壶道具",
+            "SecretTreasureObjects": purchase,
+        },
+    )
+
+    default_copy = one_dragon.per_owner_one_dragon_path(
+        sid, "Default", one_dragon.launch_slot_name()
+    )
+    account_copy = one_dragon.per_owner_one_dragon_path(
+        sid, uid, one_dragon.launch_slot_name()
+    )
+    saved = one_dragon.read_file(default_copy)
+    assert saved["SereniteaPotTpType"] == "尘歌壶道具"
+    assert saved["SecretTreasureObjects"] == purchase
+    assert not account_copy.exists()
+
+    # 只有商品没有购买日期的旧 MAS 形状不能经右栏保存继续扩散，也不能
+    # 静默改成每天购买；上次有效值保持不变。
+    with pytest.raises(ValueError, match="缺少有效的购买日期"):
+        await api_service.save_one_dragon_settings(
+            sid,
+            uid,
+            config_name=one_dragon.launch_slot_name(),
+            group_name="领取尘歌壶奖励",
+            settings={"SecretTreasureObjects": ["须臾树脂"]},
+        )
+    assert one_dragon.read_file(default_copy)["SecretTreasureObjects"] == purchase
+
+
 async def test_save_shared_fields_requires_shared_source(monkeypatch, tmp_path):
     script, user = await _script_with_user(monkeypatch, tmp_path)
     sid, uid = str(script.uid), str(user.uid)

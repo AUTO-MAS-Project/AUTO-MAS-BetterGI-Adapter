@@ -49,6 +49,7 @@ from bettergi_adapter.constants import (
     ACCOUNT_SWITCH_GROUP,
 )
 from bettergi_adapter.tools.one_dragon_plan import BUILTIN_COMBAT_STEP_NAMES
+from bettergi_adapter.tools.serenitea_pot import normalize_serenitea_purchase
 
 read_file = _utils_io.read_file
 write_file = _utils_io.write_file
@@ -3047,10 +3048,18 @@ def write_user_one_dragon_settings(
     模板为底稿，仅覆盖白名单键并保留结构字段；运行时 ``write_user_one_dragon`` 以本副本为
     种子物化到 MAS 槽位，设置即生效。
     """
+    values = dict(settings or {})
+    if "SecretTreasureObjects" in values:
+        # 洞天百宝购买配置是「[购买日期, ...商品]」的位置编码数组。只接受原生能
+        # 消费的形状，并在日期后没有商品时归为 []，不能把非法值原样交给 BGI。
+        # 旧「仅商品」格式由用户明确选日期后才会通过，不在这里静默改成每天购买。
+        values["SecretTreasureObjects"] = normalize_serenitea_purchase(
+            values["SecretTreasureObjects"]
+        )
     config = _seed_user_one_dragon_config(
         root, script_id, user_id, config_name, owner=owner
     )
-    for key, value in (settings or {}).items():
+    for key, value in values.items():
         if key in _ONE_DRAGON_SETTING_SET:
             config[key] = value
     # 兜底：确保关键结构字段存在（minimal/空种子情况）

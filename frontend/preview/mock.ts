@@ -89,6 +89,12 @@ const PLAN = JSON.stringify({
   ],
 })
 
+const TEAPOT_PURCHASE_PREVIEWS: Record<string, unknown[]> = {
+  teapot: ['星期三', '须臾树脂', '祝圣精华'],
+  'teapot-legacy': ['须臾树脂'],
+  'teapot-empty': [],
+}
+
 const CONFIG: Record<string, Record<string, unknown>> = {
   Info: {
     Name: '主号',
@@ -159,6 +165,9 @@ export function createPanel(): PluginPanelContext {
       return flat({ installPath: 'D:\\Genshin\\YuanShen.exe', globalPath: 'D:\\Genshin\\YuanShen.exe', channel: '官服' }) as never as T
     if (clean.endsWith('/bettergi/one-dragon/settings'))
       return body({
+        SereniteaPotTpType: '地图传送',
+        SecretTreasureObjects:
+          TEAPOT_PURCHASE_PREVIEWS[new URLSearchParams(location.search).get('scene') ?? ''] ?? [],
         WeeklyDomainEnabled: true,
         PartyName: '主队',
         StrategyName: '',

@@ -1,7 +1,7 @@
 name: 前端产物闸门
 
 # 插件把打包结果（src/bettergi_adapter/ui/*.js|*.css）当源码提交，宿主直接加载。
-# 这里保证两件事：产物是当前前端源码构建出来的；三语种词条键集一致。
+# 这里保证：产物是当前前端源码构建出来的；各语种词条键集一致；尘歌壶购买编解码有回归保护。
 
 on:
   push:
@@ -40,6 +40,9 @@ jobs:
       - name: 类型检查
         working-directory: frontend
         run: npm run typecheck
+      - name: 尘歌壶购买日期编解码测试
+        working-directory: frontend
+        run: npm run test:purchase
       - name: 词条键集一致
         working-directory: frontend
         run: node scripts/locales.mjs

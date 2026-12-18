@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "test:purchase": "node --experimental-strip-types scripts/test-serenitea-purchase.mjs",
     "typecheck": "vue-tsc --noEmit",
     "check:artifacts": "node scripts/artifacts.mjs",
     "fix:artifacts": "node scripts/artifacts.mjs --fix",
