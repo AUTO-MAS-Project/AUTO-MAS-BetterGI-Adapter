@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node scripts/locales.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs",
     "build": "node build.mjs",
     "typecheck": "vue-tsc --noEmit",
     "check:artifacts": "node scripts/artifacts.mjs",
