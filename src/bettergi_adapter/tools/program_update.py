@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import re
+import stat
 import tempfile
 import zipfile
 from collections.abc import Awaitable, Callable
@@ -141,13 +142,28 @@ def read_version(root: Path) -> Version:
         raise ValueError("BetterGI 程序版本资源不可识别") from error
 
 
+def _reject_link(path: Path) -> None:
+    """拒绝符号链接 / Junction / 其他重解析点，避免自动更新越出安装目录。"""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    reparse = getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+    )
+    if stat.S_ISLNK(info.st_mode) or reparse:
+        raise script_install.InstallUnsafeError(
+            "安装目录包含链接或重解析点，不能自动更新"
+        )
+
+
 def read_pending_install(root: Path) -> tuple[bytes | None, Version | None]:
     """校验 MAS 自有安装标记；快照用于下载和安装后的身份复核。"""
     directory = script_install.workspace(root)
     marker = directory / "bgi-install.json"
     for path in (directory, marker):
         if path.exists() or path.is_symlink():
-            script_install._reject_link(path)
+            _reject_link(path)
     if not marker.exists():
         return None, None
     try:
@@ -375,8 +391,8 @@ async def _authorize_mirror_download(channel: str, cdk: str) -> dict:
 
 def installer_receipt(installer: Path, source: str, channel: str) -> dict:
     """仅在完整发行包及安装器已通过校验后生成，不记录鉴权信息。"""
-    script_install._reject_link(installer.parent)
-    script_install._reject_link(installer)
+    _reject_link(installer.parent)
+    _reject_link(installer)
     with installer.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     return {
@@ -431,7 +447,7 @@ def reuse_verified_installer(
     try:
         for path in (directory, installer.parent, installer):
             if path.exists() or path.is_symlink():
-                script_install._reject_link(path)
+                _reject_link(path)
         verify_installer(installer, size, digest)
     except (OSError, ValueError):
         return None
@@ -439,9 +455,7 @@ def reuse_verified_installer(
 
 
 @asynccontextmanager
-async def _capture_installer_console(
-    label: str, on_progress: InstallerProgress | None
-):
+async def _capture_installer_console(label: str, on_progress: InstallerProgress | None):
     capture = getattr(script_install, "capture_installer_console", None)
     if capture is None:
         logger.warning("当前宿主尚不支持公共安装器控制台采集")
@@ -478,7 +492,9 @@ async def run_installer(
         except (asyncio.CancelledError, TimeoutError) as error:
             # 只在确认阶段限时等待；确认结束后的强杀仍由任务 scope 负责。
             try:
-                await wait_for_process_cleanup(waiter, timeout=_INSTALLER_CLEANUP_SECONDS)
+                await wait_for_process_cleanup(
+                    waiter, timeout=_INSTALLER_CLEANUP_SECONDS
+                )
             except asyncio.CancelledError:
                 script_install.defer_installation_release(
                     root, observe_process_exit(process, after_task_cleanup=True)
@@ -500,7 +516,9 @@ async def run_installer(
                 ) from error
             raise
         elapsed = asyncio.get_running_loop().time() - started
-        logger.info(f"BetterGI 安装器退出: pid={pid}, code={code}, elapsed={elapsed:.1f}s")
+        logger.info(
+            f"BetterGI 安装器退出: pid={pid}, code={code}, elapsed={elapsed:.1f}s"
+        )
         if code != 0:
             raise script_install.InstallUnsafeError(
                 "BetterGI 官方安装器失败，已保留安装标记，请重试更新或手动修复"
@@ -634,7 +652,11 @@ async def update_before_run(
         )
         if source == "MirrorChyan":
             await asyncio.to_thread(
-                verify_installer, destination, mirror_size, mirror_digest, executable=False
+                verify_installer,
+                destination,
+                mirror_size,
+                mirror_digest,
+                executable=False,
             )
             await asyncio.to_thread(
                 unpack_mirror_installer, destination, installer, name, size

@@ -19,11 +19,10 @@ from contextlib import ExitStack, suppress
 from datetime import datetime
 
 import auto_mas_core.host.core_notify_report as _node_report
-from auto_mas_core import TaskMode, UserExpander
+from auto_mas_core import TaskMode, UserExpander, protocol
 from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_script_update import ScriptUpdateRequest, run_script_update
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_notification_report import (
     TaskResultReport,
     UserReportText,
@@ -197,7 +196,9 @@ class BetterGIExpander(UserExpander):
         if is_worker():
             await program_update.confirm_current_install(root)
         else:
-            await prepare_program_update(self.script_info, self.script_config, owner=self)
+            await prepare_program_update(
+                self.script_info, self.script_config, owner=self
+            )
         if self.script_config.Update.TakeoverEnabled:
             program_update.suppress_update_notice(root)
         self._program_update_prepared = True

@@ -435,20 +435,26 @@ def read_one_dragon_settings(
 async def save_one_dragon_settings(
     script_id: str, user_id: str, *, config_name: str, group_name: str, settings: dict
 ) -> None:
-    """先提交 Plan，再写一条龙副本；外部文件不参与配置事务。"""
+    """先预检本次设置，再提交 Plan、写一条龙副本；外部文件不参与配置事务。"""
 
     script_config = _bettergi_script_config(script_id)
     _bettergi_user_id(script_config, user_id)
     root = _bettergi_root(script_config)
     from bettergi_adapter.tools import one_dragon
 
+    owner = _config_owner(script_config, user_id)
+    # 任何持久化前先做形状/值校验：非法的新尘歌壶购买配置不能出现
+    # 「Plan 已写入、副本才报 400」的半提交。未改动的旧格式通过并原样保留。
+    prepared = one_dragon.prepare_user_one_dragon_settings(
+        root, script_id, user_id, config_name, settings, owner=owner
+    )
     # 战斗4项：可映射字段同步到 Plan，全量设置仍写入原生副本。
     # 注意第三参是「右栏当前编辑的内置组名」（前端 group_name），绝不能传 config_name——
     # RIGHTBAR_TO_PLAN 按组名（自动秘境/自动地脉花…）查映射，传配置名会导致
     # Plan 路由静默失效，周表/每日行等白名单外键（StrategyName/leyLineDailyEnabled/
     # team/country/LeyLineDefault* 等）全部丢弃。
     native_leftover = await _commit_combat_settings(
-        script_config, user_id, group=group_name, settings=settings, source="dragon"
+        script_config, user_id, group=group_name, settings=prepared, source="dragon"
     )
     if native_leftover:
         one_dragon.write_user_one_dragon_settings(
@@ -457,7 +463,7 @@ async def save_one_dragon_settings(
             user_id,
             config_name,
             native_leftover,
-            owner=_config_owner(script_config, user_id),
+            owner=owner,
         )
 
 

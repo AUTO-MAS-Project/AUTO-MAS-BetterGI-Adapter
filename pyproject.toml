@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-mas-bettergi-adapter"
-version = "0.1.1"
+version = "0.1.2"
 description = "BetterGI specialized script adapter for AUTO-MAS"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -12,14 +12,14 @@ license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "AUTO-MAS Team" }]
 keywords = ["auto-mas-plugin", "auto-mas-id:bettergi_adapter"]
-dependencies = ["auto-mas-core==5.10.0b2.dev4"]
+dependencies = ["auto-mas-core>=5.10.0b2.dev4,<6"]
 
 [project.urls]
-Changelog = "https://github.com/AUTO-MAS-Project/AUTO-MAS-BetterGI-Adapter/blob/dev/CHANGELOG.md"
-Documentation = "https://github.com/AUTO-MAS-Project/AUTO-MAS-BetterGI-Adapter/blob/dev/README.md"
+Changelog = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-bettergi/blob/dev/CHANGELOG.md"
+Documentation = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-bettergi/blob/dev/README.md"
 Homepage = "https://auto-mas.top"
-Repository = "https://github.com/AUTO-MAS-Project/AUTO-MAS-BetterGI-Adapter"
-Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-BetterGI-Adapter/issues"
+Repository = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-bettergi"
+Issues = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-bettergi/issues"
 
 # 开发与测试依赖（PEP 735）。与 CI 的 `.github/workflows/python-tests.yml` 保持一致：
 # 测试跑在宿主 checkout 上（conftest 把 AUTO_MAS_HOST_SOURCE 前置进 sys.path），

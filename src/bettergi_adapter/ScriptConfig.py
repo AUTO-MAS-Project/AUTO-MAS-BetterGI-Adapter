@@ -18,9 +18,8 @@
 import asyncio
 from contextlib import suppress
 
-from auto_mas_core import ScriptConfigWorker, TaskMode
+from auto_mas_core import ScriptConfigWorker, TaskMode, protocol
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.task_proxy_helpers import CONFIG_BASE_NATIVE, read_config_base
 from auto_mas_core.host.utils import IS_ELEVATED, ProcessManager, get_logger, process

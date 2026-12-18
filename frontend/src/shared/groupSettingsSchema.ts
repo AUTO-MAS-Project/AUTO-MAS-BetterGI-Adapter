@@ -54,8 +54,8 @@ export type WeeklyFieldTableRow = {
 export type DragonSettingSection = {
   title: string
   fields: DragonSettingField[]
-  /** 每周秘境表格模式、地脉花「每周刷取」表格模式、或地脉花「每日地脉花」单日统一配置模式 */
-  kind?: 'weekly-table' | 'weekly-field-table' | 'daily-leyline'
+  /** 每周秘境表格模式、地脉花「每周刷取」表格模式、地脉花「每日地脉花」单日统一配置模式，或尘歌壶购买配置组合控件 */
+  kind?: 'weekly-table' | 'weekly-field-table' | 'daily-leyline' | 'serenitea-purchase'
   enableField?: DragonSettingField
   weeklyRows?: WeeklyDomainTableRow[]
   /** 地脉花「每周刷取」表格模式（周一~周日，列=地区/任务类型/执行） */
@@ -129,19 +129,6 @@ export const STYGIAN_BOSS_NUM_OPTIONS = [
 export const SERENITEA_TP_OPTIONS = [
   { label: '地图传送', value: '地图传送' },
   { label: '尘歌壶道具', value: '尘歌壶道具' },
-]
-
-// 尘歌壶奖励对象：BGI SecretTreasureObjectList（含购买日期首项「每天重复」）
-export const SECRET_TREASURE_OPTIONS = [
-  { label: '每天重复', value: '每天重复' },
-  { label: '布匹', value: '布匹' },
-  { label: '须臾树脂', value: '须臾树脂' },
-  { label: '大英雄的经验', value: '大英雄的经验' },
-  { label: '流浪者的经验', value: '流浪者的经验' },
-  { label: '精锻用魔矿', value: '精锻用魔矿' },
-  { label: '摩拉', value: '摩拉' },
-  { label: '祝圣精华', value: '祝圣精华' },
-  { label: '祝圣油膏', value: '祝圣油膏' },
 ]
 
 // 周一到周日（BGI JSON 里的星期键前缀与展示名）
@@ -730,6 +717,7 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
   领取尘歌壶奖励: [
     {
       title: '尘歌壶',
+      kind: 'serenitea-purchase',
       fields: [
         {
           key: 'SereniteaPotTpType',
@@ -737,13 +725,6 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           type: 'select',
           options: SERENITEA_TP_OPTIONS,
           help: '地图传送=大地图直达；尘歌壶道具=使用壶道具进入。',
-        },
-        {
-          key: 'SecretTreasureObjects',
-          label: '尘歌壶奖励对象',
-          type: 'multi',
-          options: SECRET_TREASURE_OPTIONS,
-          help: '购买日期与商品（日期不影响领取好感和钱币）。',
         },
       ],
     },

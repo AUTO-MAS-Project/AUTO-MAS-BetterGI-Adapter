@@ -14,6 +14,7 @@ import {
 import SettingInput from './SettingInput.vue'
 import SettingsField from './SettingsField.vue'
 import SettingsPicker from './SettingsPicker.vue'
+import SereniteaPotPurchase from './SereniteaPotPurchase.vue'
 import { useGroupSettings, type GroupSettingsApi } from './useGroupSettings'
 import { usePopupContainer } from '../../shared/popup'
 
@@ -196,6 +197,13 @@ const weeklyField = (
   extra: Partial<DragonSettingField> = {}
 ) =>
   ({ key, label, type, ...extra }) as DragonSettingField
+
+/** 购买日期与商品组合控件整体写回原生位置编码数组。 */
+const purchaseField: DragonSettingField = {
+  key: 'SecretTreasureObjects',
+  label: '',
+  type: 'multi',
+}
 
 /** 周表列定义：执行列只在有 runKey 的行存在时出现（default 行没有执行开关）。 */
 function weeklyColumns(section: DragonSettingSection) {
@@ -635,6 +643,30 @@ async function refresh() {
                 </template>
               </template>
             </a-table>
+          </div>
+
+          <!-- 尘歌壶：进壶方式仍用普通字段；购买配置是位置编码数组，由专用控件整体编解码 -->
+          <div
+            v-else-if="section.kind === 'serenitea-purchase'"
+            class="bettergi-settings-fields"
+          >
+            <SettingsField
+              v-for="field in section.fields"
+              :key="field.id || field.key"
+              :editor="editor"
+              :field="field"
+              :value="fieldValue(field)"
+              :options="options(field)"
+              :disabled="disabled || locked(field)"
+              @change="write(field, $event)"
+              @pick="openPicker(field)"
+            />
+            <SereniteaPotPurchase
+              :editor="editor"
+              :value="data.dragon?.SecretTreasureObjects"
+              :disabled="disabled"
+              @change="write(purchaseField, $event)"
+            />
           </div>
 
           <!-- 普通分组：字段列表 -->

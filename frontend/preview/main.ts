@@ -143,6 +143,10 @@ async function runScene() {
     clickRow('自动秘境')
     await wait(600)
     clickTab('每周秘境')
+  } else if (scene === 'teapot' || scene === 'teapot-legacy' || scene === 'teapot-empty') {
+    clickRow('领取尘歌壶奖励')
+    await wait(900)
+    document.querySelector('.bettergi-serenitea-purchase')?.scrollIntoView({ block: 'start' })
   } else if (scene === 'domainpicker') {
     const rows = document.querySelectorAll('.group-row')
     ;(rows[3] as HTMLElement | undefined)?.click()

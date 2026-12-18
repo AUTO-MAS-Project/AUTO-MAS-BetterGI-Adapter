@@ -35,14 +35,28 @@ class _FakeConfig:
 def fake_plan(monkeypatch):
     config = _FakeConfig()
     existing = [
-        {"uid": "a1", "kind": "builtin", "name": "自动秘境", "enabled": True, "settings": {}},
-        {"uid": "a2", "kind": "builtin", "name": "自动地脉花", "enabled": True, "settings": {}},
+        {
+            "uid": "a1",
+            "kind": "builtin",
+            "name": "自动秘境",
+            "enabled": True,
+            "settings": {},
+        },
+        {
+            "uid": "a2",
+            "kind": "builtin",
+            "name": "自动地脉花",
+            "enabled": True,
+            "settings": {},
+        },
     ]
     monkeypatch.setattr(api_service, "_bettergi_script_config", lambda _sid: object())
     monkeypatch.setattr(api_service, "_bettergi_user_id", lambda *_args: None)
     monkeypatch.setattr(api_service, "_bettergi_user_config", lambda *_args: config)
     monkeypatch.setattr(
-        one_dragon_plan, "parse_one_dragon_plan", lambda _raw: json.loads(json.dumps(existing))
+        one_dragon_plan,
+        "parse_one_dragon_plan",
+        lambda _raw: json.loads(json.dumps(existing)),
     )
     monkeypatch.setattr(one_dragon_plan, "plan_to_json", lambda plan: json.dumps(plan))
     return config
@@ -76,7 +90,9 @@ async def test_batch_steps_creates_missing_step(fake_plan: _FakeConfig) -> None:
 
 
 async def test_single_step_entry_uses_same_write_path(fake_plan: _FakeConfig) -> None:
-    await api_service.set_plan_step_enabled("script", "user", name="自动秘境", enabled=False)
+    await api_service.set_plan_step_enabled(
+        "script", "user", name="自动秘境", enabled=False
+    )
 
     assert len(fake_plan.updates) == 1
     plan = json.loads(fake_plan.updates[0]["OneDragon"]["Plan"])
