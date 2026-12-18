@@ -25,11 +25,11 @@ per-user 副本落盘、以及 `panel.*` 契约的真实行为。这一页就是
 ```powershell
 # 1) 让宿主仓库能看到它（任选一种）
 #    A. 目录联接（不移动仓库）
-cmd /c mklink /J "D:\path\to\AUTO-MAS\plugins\AUTO-MAS-BetterGI-Adapter" "D:\path\to\AUTO-MAS-BetterGI-Adapter"
-#    B. 直接复制/克隆到 <AUTO-MAS>/plugins/AUTO-MAS-BetterGI-Adapter
+cmd /c mklink /J "D:\path\to\AUTO-MAS\plugins\auto-mas-plugin-script-bettergi" "D:\path\to\auto-mas-plugin-script-bettergi"
+#    B. 直接复制/克隆到 <AUTO-MAS>/plugins/auto-mas-plugin-script-bettergi
 
 # 2) 指定只加载这个本地插件（不存在则宿主全量扫描）
-$env:AUTO_MAS_DEV_PLUGINS = 'bettergi_adapter'      # 也可写目录名 AUTO-MAS-BetterGI-Adapter
+$env:AUTO_MAS_DEV_PLUGINS = 'bettergi_adapter'      # 也可写目录名 auto-mas-plugin-script-bettergi
 # 或持久化：在宿主仓库根写 .automas-dev-plugins.toml
 #   plugins = ["bettergi_adapter"]
 
