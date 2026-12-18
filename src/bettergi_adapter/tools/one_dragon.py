@@ -3033,6 +3033,49 @@ def read_user_one_dragon_settings(
     )
 
 
+def _validated_user_one_dragon_settings(
+    config: dict[str, Any], settings: dict[str, Any]
+) -> dict[str, Any]:
+    """按当前配置校验本次设置，未改动的旧值原样带回。
+
+    右栏保存会提交整份设置快照，而旧版本曾生成「仅商品、无购买日期」的
+    洞天百宝数组。该旧值未改动时不能拦住其他无关设置，也不能替用户补日期；
+    只有本次相对当前配置确实改了 ``SecretTreasureObjects``，才按新值严格
+    校验并规范化。
+    """
+
+    values = dict(settings or {})
+    if "SecretTreasureObjects" in values:
+        incoming = values["SecretTreasureObjects"]
+        if incoming != config.get("SecretTreasureObjects"):
+            # 洞天百宝购买配置是「[购买日期, ...商品]」的位置编码数组。只接受
+            # 原生能消费的新值，日期后无商品时归为 []；未改动的旧值不在此列。
+            values["SecretTreasureObjects"] = normalize_serenitea_purchase(incoming)
+    return values
+
+
+def prepare_user_one_dragon_settings(
+    root: Path,
+    script_id: str,
+    user_id: str,
+    config_name: str,
+    settings: dict[str, Any],
+    *,
+    owner: str | None = None,
+) -> dict[str, Any]:
+    """在写 Plan 或副本等任何持久化之前，预检本次右栏设置。
+
+    返回值可直接交给 ``_commit_combat_settings`` / ``write_user_one_dragon_settings``。
+    非法的新购物配置在这里抛 ``ValueError``，调用方据此在任何写入前中止；
+    未改动的旧数组保持原样，避免升级后无法保存其他设置或被静默改成消费。
+    """
+
+    config = _seed_user_one_dragon_config(
+        root, script_id, user_id, config_name, owner=owner
+    )
+    return _validated_user_one_dragon_settings(config, settings)
+
+
 def write_user_one_dragon_settings(
     root: Path,
     script_id: str,
@@ -3048,17 +3091,10 @@ def write_user_one_dragon_settings(
     模板为底稿，仅覆盖白名单键并保留结构字段；运行时 ``write_user_one_dragon`` 以本副本为
     种子物化到 MAS 槽位，设置即生效。
     """
-    values = dict(settings or {})
-    if "SecretTreasureObjects" in values:
-        # 洞天百宝购买配置是「[购买日期, ...商品]」的位置编码数组。只接受原生能
-        # 消费的形状，并在日期后没有商品时归为 []，不能把非法值原样交给 BGI。
-        # 旧「仅商品」格式由用户明确选日期后才会通过，不在这里静默改成每天购买。
-        values["SecretTreasureObjects"] = normalize_serenitea_purchase(
-            values["SecretTreasureObjects"]
-        )
     config = _seed_user_one_dragon_config(
         root, script_id, user_id, config_name, owner=owner
     )
+    values = _validated_user_one_dragon_settings(config, settings)
     for key, value in values.items():
         if key in _ONE_DRAGON_SETTING_SET:
             config[key] = value

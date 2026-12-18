@@ -88,7 +88,9 @@ def _tag_remained_days(config: Any) -> dict:
     else:
         tag_color = "green"
     return {
-        "text": f"剩余天数：{remained_day}天" if remained_day >= 0 else "剩余天数：无期限",
+        "text": f"剩余天数：{remained_day}天"
+        if remained_day >= 0
+        else "剩余天数：无期限",
         "color": tag_color,
     }
 

@@ -168,6 +168,35 @@ def test_write_settings_validates_before_persisting(tmp_path):
     )
 
 
+def test_unchanged_legacy_purchase_does_not_block_other_settings(tmp_path):
+    root = tmp_path / "bgi"
+    script_id = str(uuid4())
+    user_id = str(uuid4())
+    config_name = one_dragon.launch_slot_name()
+    legacy = ["须臾树脂"]
+    path = one_dragon.per_owner_one_dragon_path(script_id, user_id, config_name)
+    seed = one_dragon.load_seed_template()
+    seed["SecretTreasureObjects"] = legacy
+    seed["SereniteaPotTpType"] = "地图传送"
+    one_dragon.write_file(path, seed)
+
+    # 界面整份回传旧数组，本次只改进壶方式：旧购物清单必须原样通过。
+    one_dragon.write_user_one_dragon_settings(
+        root,
+        script_id,
+        user_id,
+        config_name,
+        {
+            "SereniteaPotTpType": "尘歌壶道具",
+            "SecretTreasureObjects": legacy,
+        },
+    )
+
+    saved = one_dragon.read_file(path)
+    assert saved["SereniteaPotTpType"] == "尘歌壶道具"
+    assert saved["SecretTreasureObjects"] == legacy
+
+
 def test_materialized_runtime_slot_preserves_purchase_day_and_goods(tmp_path):
     root = tmp_path / "bgi"
     script_id = str(uuid4())

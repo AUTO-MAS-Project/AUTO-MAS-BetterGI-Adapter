@@ -175,16 +175,17 @@ goods 为空 → []
 否则       → [schedule, ...goods]，schedule 必须属于 DAYS
 ```
 
-后端 `write_user_one_dragon_settings` 对即将保存的 `SecretTreasureObjects` 执行校验和规范化：
+后端以 owner 当前有效配置为基线，只对**本次相对基线发生变化的** `SecretTreasureObjects` 校验和规范化；`save_one_dragon_settings` 在提交 Plan、写副本等任何持久化之前先调用同一预检：
 
 - 正常控件提交的合法数组原样通过；
-- 日期非法、类型不是字符串数组、包含未知商品、重复日期标记等：返回可读错误（现有 `useGroupSettings` 会展示保存失败并保留草稿），不能把非法值写进 owner 副本；
+- 原样带回、与基线相等的未改动旧值（包括无日期的仅商品数组）直接放行且保持原样，不拦住同次保存里的进壶方式或其他战斗设置；
+- **改成了非法值**（无日期首项、类型不是字符串数组、包含未知商品、重复商品等）：在 Plan 和副本写入前返回可读错误，不产生半提交；
 - 日期合法但 goods 为空：规范化为 `[]`；
 - 不需要新增 API 路由或改 `operations` 类型；请求仍走现有 `one-dragon/settings`，存的是原字段。
 
 对存量数据做两件事，而不是偷偷改：
 
-1. **读取时不自动修复**：仍然返回原值 + 前端能识别并警告；若用户只改别的字段，整份设置提交会被后端校验挡住并提示先补购买日期，避免在用户不知情时开始消费。
+1. **读取时不自动修复**：仍然返回原值 + 前端能识别并警告；用户只改别的字段时，原样带回的旧购物数组直接透传保留，既不会因无关设置被阻断，也不会在用户不知情时开始消费。
 2. **兼容迁移只能显式发生**：用户为旧的「仅商品」配置明确选择日期并保存后，才补上首项；或未来另加一个明确的「迁移为每天购买」确认操作。绝不能在加载、运行物化或后台清理时自动补 `每天重复`。
 
 运行时 `write_user_one_dragon` 对已经是合法 `[日期,…商品]` 的数组不应重排或重复加首项；能通过一个只读断言/告警检查更稳妥，但不要在这里做会改变消费行为的自动迁移。
@@ -255,8 +256,8 @@ goods 为空 → []
 
 ## 6. 落地状态（2026-12-18）
 
-- **后端**：新增 `src/bettergi_adapter/tools/serenitea_pot.py`，给出原生日期/商品常量、解码状态和严格规范化；`write_user_one_dragon_settings` 在写盘前校验，非法旧格式拒绝、无商品归一为 `[]`，合法数组保持顺序与首项；运行时物化不改写合法值，也不静默迁移旧值。
+- **后端**：新增 `src/bettergi_adapter/tools/serenitea_pot.py`，给出原生日期/商品常量、解码状态和严格规范化；保存路径在任何 Plan/副本写入前预检，仅校验相对基线发生变化的购物配置：未改动的旧格式原样透传，改成非法值时整次保存不落任何数据，无商品归一为 `[]`，合法数组保持顺序与首项；运行时物化不改写合法值，也不静默迁移旧值。
 - **前端**：`groupSettingsSchema.ts` 去掉把日期混在商品里的 `SECRET_TREASURE_OPTIONS`，尘歌壶 section 标记专用 `serenitea-purchase`；新增 `SereniteaPotPurchase.vue` 和纯函数 `sereniteaPurchase.ts`，实现购买日期单选、商品多选、原有顺序保留、空态不落日期壳、旧配置警告与明确选日期后修复。i18n 六语种补齐词条并移除旧「奖励对象」误导文案。
 - **产物与预览**：重建 `ui/user.js`、`ui/user.css`，制品闸门通过；预览 mock 增加正常 `星期三 + 须臾树脂 + 祝圣精华`、旧仅商品、空配置三个场景，已截图核对显示与警告。
-- **自动化验证**：新增后端 `tests/test_serenitea_pot_settings.py` 的 34 个用例及共享设置落盘用例 1 个；新增 `frontend/scripts/test-serenitea-purchase.mjs` 的 6 个纯函数测试并接入 `npm test`（上游统一 CI 入口）；`ruff check src tests`、前端 typecheck、全量 pytest **128 passed** 通过。
+- **自动化验证**：新增后端 `tests/test_serenitea_pot_settings.py` 的 35 个用例及共享设置落盘/预检用例 3 个；新增 `frontend/scripts/test-serenitea-purchase.mjs` 的 6 个纯函数测试并接入 `npm test`（上游统一 CI 入口）；`ruff check src tests`、`ruff format --check src tests`、前端 typecheck、全量 pytest **131 passed** 通过。另修正了迁移后统一 CI 报出的既有 `config.py` 格式问题。
 - **尚未做**：真实游戏客户端的跨日/跨星期实机验收（按第 4.3 节执行）；存量用户数据未批量扫描或改写，这是有意的安全边界。
