@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node scripts/locales.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs && npm run test:purchase",
     "build": "node build.mjs",
     "test:purchase": "node --experimental-strip-types scripts/test-serenitea-purchase.mjs",
     "typecheck": "vue-tsc --noEmit",

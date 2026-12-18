@@ -196,7 +196,9 @@ class BetterGIExpander(UserExpander):
         if is_worker():
             await program_update.confirm_current_install(root)
         else:
-            await prepare_program_update(self.script_info, self.script_config, owner=self)
+            await prepare_program_update(
+                self.script_info, self.script_config, owner=self
+            )
         if self.script_config.Update.TakeoverEnabled:
             program_update.suppress_update_notice(root)
         self._program_update_prepared = True

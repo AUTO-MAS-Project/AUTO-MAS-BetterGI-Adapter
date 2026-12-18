@@ -130,17 +130,15 @@ def test_write_settings_validates_before_persisting(tmp_path):
             "SecretTreasureObjects": valid,
         },
     )
-    saved_path = one_dragon.per_owner_one_dragon_path(
-        script_id, user_id, config_name
-    )
+    saved_path = one_dragon.per_owner_one_dragon_path(script_id, user_id, config_name)
     saved = json.loads(saved_path.read_text(encoding="utf-8"))
 
     assert saved["SereniteaPotTpType"] == "尘歌壶道具"
     assert saved["SecretTreasureObjects"] == valid
     assert (
-        one_dragon.read_user_one_dragon_settings(
-            root, script_id, user_id, config_name
-        )["SecretTreasureObjects"]
+        one_dragon.read_user_one_dragon_settings(root, script_id, user_id, config_name)[
+            "SecretTreasureObjects"
+        ]
         == valid
     )
 
@@ -164,9 +162,10 @@ def test_write_settings_validates_before_persisting(tmp_path):
         config_name,
         {"SecretTreasureObjects": ["星期三"]},
     )
-    assert json.loads(saved_path.read_text(encoding="utf-8"))[
-        "SecretTreasureObjects"
-    ] == []
+    assert (
+        json.loads(saved_path.read_text(encoding="utf-8"))["SecretTreasureObjects"]
+        == []
+    )
 
 
 def test_materialized_runtime_slot_preserves_purchase_day_and_goods(tmp_path):

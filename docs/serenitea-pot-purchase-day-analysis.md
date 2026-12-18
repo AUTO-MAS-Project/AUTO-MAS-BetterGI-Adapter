@@ -258,5 +258,5 @@ goods 为空 → []
 - **后端**：新增 `src/bettergi_adapter/tools/serenitea_pot.py`，给出原生日期/商品常量、解码状态和严格规范化；`write_user_one_dragon_settings` 在写盘前校验，非法旧格式拒绝、无商品归一为 `[]`，合法数组保持顺序与首项；运行时物化不改写合法值，也不静默迁移旧值。
 - **前端**：`groupSettingsSchema.ts` 去掉把日期混在商品里的 `SECRET_TREASURE_OPTIONS`，尘歌壶 section 标记专用 `serenitea-purchase`；新增 `SereniteaPotPurchase.vue` 和纯函数 `sereniteaPurchase.ts`，实现购买日期单选、商品多选、原有顺序保留、空态不落日期壳、旧配置警告与明确选日期后修复。i18n 六语种补齐词条并移除旧「奖励对象」误导文案。
 - **产物与预览**：重建 `ui/user.js`、`ui/user.css`，制品闸门通过；预览 mock 增加正常 `星期三 + 须臾树脂 + 祝圣精华`、旧仅商品、空配置三个场景，已截图核对显示与警告。
-- **自动化验证**：新增后端 `tests/test_serenitea_pot_settings.py` 的 34 个用例及共享设置落盘用例 1 个；新增 `frontend/scripts/test-serenitea-purchase.mjs` 的 6 个纯函数测试并接入前端 CI；`ruff check src tests`、前端 typecheck、全量 pytest **128 passed** 通过。
+- **自动化验证**：新增后端 `tests/test_serenitea_pot_settings.py` 的 34 个用例及共享设置落盘用例 1 个；新增 `frontend/scripts/test-serenitea-purchase.mjs` 的 6 个纯函数测试并接入 `npm test`（上游统一 CI 入口）；`ruff check src tests`、前端 typecheck、全量 pytest **128 passed** 通过。
 - **尚未做**：真实游戏客户端的跨日/跨星期实机验收（按第 4.3 节执行）；存量用户数据未批量扫描或改写，这是有意的安全边界。

@@ -455,9 +455,7 @@ def reuse_verified_installer(
 
 
 @asynccontextmanager
-async def _capture_installer_console(
-    label: str, on_progress: InstallerProgress | None
-):
+async def _capture_installer_console(label: str, on_progress: InstallerProgress | None):
     capture = getattr(script_install, "capture_installer_console", None)
     if capture is None:
         logger.warning("当前宿主尚不支持公共安装器控制台采集")
@@ -494,7 +492,9 @@ async def run_installer(
         except (asyncio.CancelledError, TimeoutError) as error:
             # 只在确认阶段限时等待；确认结束后的强杀仍由任务 scope 负责。
             try:
-                await wait_for_process_cleanup(waiter, timeout=_INSTALLER_CLEANUP_SECONDS)
+                await wait_for_process_cleanup(
+                    waiter, timeout=_INSTALLER_CLEANUP_SECONDS
+                )
             except asyncio.CancelledError:
                 script_install.defer_installation_release(
                     root, observe_process_exit(process, after_task_cleanup=True)
@@ -516,7 +516,9 @@ async def run_installer(
                 ) from error
             raise
         elapsed = asyncio.get_running_loop().time() - started
-        logger.info(f"BetterGI 安装器退出: pid={pid}, code={code}, elapsed={elapsed:.1f}s")
+        logger.info(
+            f"BetterGI 安装器退出: pid={pid}, code={code}, elapsed={elapsed:.1f}s"
+        )
         if code != 0:
             raise script_install.InstallUnsafeError(
                 "BetterGI 官方安装器失败，已保留安装标记，请重试更新或手动修复"
@@ -650,7 +652,11 @@ async def update_before_run(
         )
         if source == "MirrorChyan":
             await asyncio.to_thread(
-                verify_installer, destination, mirror_size, mirror_digest, executable=False
+                verify_installer,
+                destination,
+                mirror_size,
+                mirror_digest,
+                executable=False,
             )
             await asyncio.to_thread(
                 unpack_mirror_installer, destination, installer, name, size
