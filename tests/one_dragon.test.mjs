@@ -149,3 +149,226 @@ test('树脂耗尽模式下强制关闭补充树脂开关', async () => {
   assert.equal(param.useTransientResin, false)
   assert.equal(param.useFragileResin, false)
 })
+
+test('提升指南自动规划传入培养设置并把轮数上界恢复为原生等效 9999', async () => {
+  class TrainingGuideParam {
+    constructor(roundNum, path) {
+      this.domainRoundNum = roundNum
+      this.combatStrategyPath = path ?? ''
+      // 模拟 SetDefault() 从全局 AutoDomainConfig 继承的原生默认/旧值。
+      this.trainingGuideCalculateRunsEnabled = true
+      this.trainingGuideRunPreference = 0
+      this.trainingGuideCraftingBonusReservePercent = 7
+      this.trainingGuideRewardRecognitionEnabled = true
+      this.trainingGuideRewardFailureBudgetEnabled = false
+      this.trainingGuideLowARAdaptationEnabled = false
+      this.trainingGuideDiagnosticsEnabled = false
+      this.trainingGuideFallbackDomainName = '旧的原生备选'
+      this.trainingGuideFallbackSundaySelectedValue = '2'
+    }
+
+    setCombatStrategyPath(name) {
+      return name
+    }
+  }
+
+  const calls = []
+  const messages = []
+  await runInNewContext(bridgeSource, {
+    AutoDomainParam: TrainingGuideParam,
+    dispatcher: { runAutoDomainTask: async param => { calls.push(param) } },
+    genshin: { returnMainUi: async () => {} },
+    log: { info: line => messages.push(line) },
+    settings: {
+      plan: JSON.stringify({
+        version: 1,
+        steps: [{
+          uid: 'guide',
+          name: '自动秘境',
+          enabled: true,
+          settings: {
+            weeklyDomainEnabled: false,
+            domainName: '根据提升指南选择秘境',
+            specifyResinUse: true,
+            originalResinUseCount: 1,
+            trainingGuideCalculateRunsEnabled: true,
+            trainingGuideRunPreference: '1',
+            trainingGuideCraftingBonusReservePercent: '7',
+            trainingGuideRewardRecognitionEnabled: 'false',
+            trainingGuideRewardFailureBudgetEnabled: 'true',
+            trainingGuideLowARAdaptationEnabled: true,
+            trainingGuideDiagnosticsEnabled: true,
+          },
+        }],
+      }),
+    },
+  })
+
+  assert.deepEqual(messages.filter(line => line.startsWith('MAS_STEP_FAIL:')), [])
+  assert.ok(messages.includes('MAS_STEP_DONE: guide 自动秘境'), messages.join('\n'))
+  assert.equal(calls.length, 1)
+  const [param] = calls
+  // 指定树脂仅 1 次时构造值为 1，但自动培养模式必须改由原生预算决定何时停。
+  assert.equal(param.domainRoundNum, 9999)
+  assert.equal(param.trainingGuideCalculateRunsEnabled, true)
+  assert.equal(param.trainingGuideRunPreference, 1)
+  assert.equal(typeof param.trainingGuideRunPreference, 'number')
+  assert.equal(param.trainingGuideCraftingBonusReservePercent, 7)
+  assert.equal(typeof param.trainingGuideCraftingBonusReservePercent, 'number')
+  assert.equal(param.trainingGuideRewardRecognitionEnabled, false)
+  assert.equal(param.trainingGuideRewardFailureBudgetEnabled, true)
+  assert.equal(param.trainingGuideLowARAdaptationEnabled, true)
+  assert.equal(param.trainingGuideDiagnosticsEnabled, true)
+  // Plan 不含 fallback，也必须清掉 SetDefault() 从全局继承的旧值。
+  assert.equal(param.trainingGuideFallbackDomainName, '')
+  assert.equal(param.trainingGuideFallbackSundaySelectedValue, '')
+  assert.equal(messages.some(line => line.startsWith('MAS_PROP_UNSUPPORTED:')), false)
+  assert.equal(messages.at(-1), 'MAS_PLAN_DONE')
+})
+
+test('培养自动模式未显式写总开关时按 Param 继承值决定是否放宽轮数', async () => {
+  class TrainingGuideParam {
+    constructor(roundNum) {
+      this.domainRoundNum = roundNum
+      this.trainingGuideCalculateRunsEnabled = true
+      this.trainingGuideFallbackDomainName = '旧备选'
+      this.trainingGuideFallbackSundaySelectedValue = '2'
+    }
+  }
+  const calls = []
+  await runInNewContext(bridgeSource, {
+    AutoDomainParam: TrainingGuideParam,
+    dispatcher: { runAutoDomainTask: async param => { calls.push(param) } },
+    genshin: { returnMainUi: async () => {} },
+    log: { info: () => {} },
+    settings: {
+      plan: JSON.stringify({ version: 1, steps: [{
+        uid: 'inherit',
+        name: '自动秘境',
+        enabled: true,
+        settings: {
+          weeklyDomainEnabled: false,
+          domainName: '根据提升指南选择秘境',
+          specifyResinUse: true,
+          originalResinUseCount: 1,
+        },
+      }] }),
+    },
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].domainRoundNum, 9999)
+  assert.equal(calls[0].trainingGuideFallbackDomainName, '')
+  assert.equal(calls[0].trainingGuideFallbackSundaySelectedValue, '')
+})
+
+test('手动秘境与关闭自动计算的提升指南首本模式保留原 roundNum 语义', async () => {
+  class TrainingGuideParam {
+    constructor(roundNum) {
+      this.domainRoundNum = roundNum
+      this.trainingGuideCalculateRunsEnabled = true
+      this.trainingGuideRunPreference = 0
+      this.trainingGuideCraftingBonusReservePercent = 7
+      this.trainingGuideFallbackDomainName = '旧备选'
+      this.trainingGuideFallbackSundaySelectedValue = '2'
+    }
+  }
+  for (const [name, domainName, calculate] of [
+    ['manual', '逆悬的冰河', true],
+    ['guide-first-only', '根据提升指南选择秘境', false],
+  ]) {
+    const calls = []
+    await runInNewContext(bridgeSource, {
+      AutoDomainParam: TrainingGuideParam,
+      dispatcher: { runAutoDomainTask: async param => { calls.push(param) } },
+      genshin: { returnMainUi: async () => {} },
+      log: { info: () => {} },
+      settings: {
+        plan: JSON.stringify({ version: 1, steps: [{
+          uid: name,
+          name: '自动秘境',
+          enabled: true,
+          settings: {
+            weeklyDomainEnabled: false,
+            domainName,
+            specifyResinUse: true,
+            originalResinUseCount: 1,
+            trainingGuideCalculateRunsEnabled: calculate,
+            trainingGuideRunPreference: 1,
+          },
+        }] }),
+      },
+    })
+    assert.equal(calls.length, 1, name)
+    assert.equal(calls[0].domainRoundNum, 1, name)
+    assert.equal(calls[0].trainingGuideCalculateRunsEnabled, calculate, name)
+    assert.equal(calls[0].trainingGuideRunPreference, 1, name)
+    // 非自动规划也清空原生 fallback：备选完全由 MAS 步骤编排负责。
+    assert.equal(calls[0].trainingGuideFallbackDomainName, '', name)
+    assert.equal(calls[0].trainingGuideFallbackSundaySelectedValue, '', name)
+  }
+})
+
+test('旧版 BGI 缺少 trainingGuide 属性时只记录不支持并继续运行', async () => {
+  const unsupported = new Set([
+    'trainingGuideCalculateRunsEnabled',
+    'trainingGuideRunPreference',
+    'trainingGuideCraftingBonusReservePercent',
+    'trainingGuideRewardRecognitionEnabled',
+    'trainingGuideRewardFailureBudgetEnabled',
+    'trainingGuideLowARAdaptationEnabled',
+    'trainingGuideDiagnosticsEnabled',
+    'trainingGuideFallbackDomainName',
+    'trainingGuideFallbackSundaySelectedValue',
+  ])
+  class LegacyDomainParam {
+    constructor(roundNum) {
+      this.domainRoundNum = roundNum
+      return new Proxy(this, {
+        get(target, prop, receiver) {
+          if (unsupported.has(prop)) throw new Error('no suitable property or field: ' + String(prop))
+          return Reflect.get(target, prop, receiver)
+        },
+        set(target, prop, value, receiver) {
+          if (unsupported.has(prop)) throw new Error('no suitable property or field: ' + String(prop))
+          return Reflect.set(target, prop, value, receiver)
+        },
+      })
+    }
+  }
+  const calls = []
+  const messages = []
+  await runInNewContext(bridgeSource, {
+    AutoDomainParam: LegacyDomainParam,
+    dispatcher: { runAutoDomainTask: async param => { calls.push(param) } },
+    genshin: { returnMainUi: async () => {} },
+    log: { info: line => messages.push(line) },
+    settings: {
+      plan: JSON.stringify({ version: 1, steps: [{
+        uid: 'legacy',
+        name: '自动秘境',
+        enabled: true,
+        settings: {
+          weeklyDomainEnabled: false,
+          domainName: '根据提升指南选择秘境',
+          specifyResinUse: true,
+          originalResinUseCount: 1,
+          trainingGuideCalculateRunsEnabled: true,
+          trainingGuideRunPreference: 1,
+          trainingGuideCraftingBonusReservePercent: 7,
+          trainingGuideRewardRecognitionEnabled: false,
+          trainingGuideRewardFailureBudgetEnabled: true,
+          trainingGuideLowARAdaptationEnabled: true,
+          trainingGuideDiagnosticsEnabled: true,
+        },
+      }] }),
+    },
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].domainRoundNum, 1)
+  assert.ok(messages.includes('MAS_STEP_DONE: legacy 自动秘境'), messages.join('\n'))
+  assert.equal(messages.some(line => line.startsWith('MAS_STEP_FAIL:')), false)
+  assert.equal(messages.filter(line => line.startsWith('MAS_PROP_UNSUPPORTED:')).length, 9)
+  assert.ok(messages.some(line => line.startsWith('MAS_PROP_UNSUPPORTED: trainingGuideRunPreference ')))
+  assert.ok(messages.some(line => line.startsWith('MAS_PROP_UNSUPPORTED: trainingGuideFallbackDomainName ')))
+  assert.equal(messages.at(-1), 'MAS_PLAN_DONE')
+})

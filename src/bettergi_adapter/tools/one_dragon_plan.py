@@ -124,6 +124,14 @@ BUILTIN_STEP_SETTING_KEYS: dict[str, frozenset[str]] = {
             "combatStrategyPath",
             "domainRoundNum",
             "weeklyDomain",
+            # 培养计划刷取设置（7 项；原生备选秘境两项由适配层中性化，不在此处）
+            "trainingGuideCalculateRunsEnabled",
+            "trainingGuideRunPreference",
+            "trainingGuideCraftingBonusReservePercent",
+            "trainingGuideRewardRecognitionEnabled",
+            "trainingGuideRewardFailureBudgetEnabled",
+            "trainingGuideLowARAdaptationEnabled",
+            "trainingGuideDiagnosticsEnabled",
         }
     ),
     "自动地脉花": frozenset(
@@ -314,6 +322,13 @@ RIGHTBAR_TO_PLAN: dict[str, dict[str, str]] = {
         "DomainName": "domainName",
         "SundayEverySelectedValue": "sundaySelectedValue",
         "WeeklyDomainEnabled": "weeklyDomainEnabled",
+        "trainingGuideCalculateRunsEnabled": "trainingGuideCalculateRunsEnabled",
+        "trainingGuideRunPreference": "trainingGuideRunPreference",
+        "trainingGuideCraftingBonusReservePercent": "trainingGuideCraftingBonusReservePercent",
+        "trainingGuideRewardRecognitionEnabled": "trainingGuideRewardRecognitionEnabled",
+        "trainingGuideRewardFailureBudgetEnabled": "trainingGuideRewardFailureBudgetEnabled",
+        "trainingGuideLowARAdaptationEnabled": "trainingGuideLowARAdaptationEnabled",
+        "trainingGuideDiagnosticsEnabled": "trainingGuideDiagnosticsEnabled",
     },
     "自动首领讨伐": {
         "AutoBossName": "bossName",
