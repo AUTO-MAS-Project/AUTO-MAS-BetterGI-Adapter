@@ -29,7 +29,12 @@ def test_shared_schema_has_expected_scope_and_defaults():
     assert len(autofight.shared_global_leaves()) == 24
     assert len(autofight.shared_leyline_leaves()) == 6
     # 全局 timeout、拾取、策略选择等不应由共享默认接管。
-    for excluded in ("timeout", "strategyName", "teamNames", "pickDropsAfterFightEnabled"):
+    for excluded in (
+        "timeout",
+        "strategyName",
+        "teamNames",
+        "pickDropsAfterFightEnabled",
+    ):
         assert excluded not in defaults
     group_defaults = autofight.group_autofight_defaults()
     assert len(group_defaults) == 36  # autoFightEnabled + 35 个有效原生字段

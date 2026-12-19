@@ -65,7 +65,9 @@ def _as_int(lo: int | None = None, hi: int | None = None) -> Callable[[Any], int
     return convert
 
 
-def _as_float(lo: float | None = None, hi: float | None = None) -> Callable[[Any], float]:
+def _as_float(
+    lo: float | None = None, hi: float | None = None
+) -> Callable[[Any], float]:
     def convert(value: Any) -> float:
         if isinstance(value, bool):
             raise ValueError("布尔值不能作为数值设置")
@@ -114,7 +116,11 @@ def _as_avatar_index(value: Any) -> str:
     return text
 
 
-_ONLY_ELITE_MODES = ("Closed", "AllowAutoPickupForNonElite", "DisableAutoPickupForNonElite")
+_ONLY_ELITE_MODES = (
+    "Closed",
+    "AllowAutoPickupForNonElite",
+    "DisableAutoPickupForNonElite",
+)
 
 
 def _as_only_elite(value: Any) -> str:
@@ -227,8 +233,7 @@ def shared_global_leaves() -> tuple[tuple[str, ...], ...]:
         ("autoFightConfig", key) for key in _SHARED_GLOBAL_KEYS
     ]
     leaves.extend(
-        ("autoFightConfig", "finishDetectConfig", key)
-        for key in _FINISH_CONVERTERS
+        ("autoFightConfig", "finishDetectConfig", key) for key in _FINISH_CONVERTERS
     )
     return tuple(leaves)
 
@@ -236,14 +241,11 @@ def shared_global_leaves() -> tuple[tuple[str, ...], ...]:
 def shared_leyline_leaves() -> tuple[tuple[str, ...], ...]:
     """共享默认层会写的地花专用 fightConfig 叶子。"""
     return tuple(
-        ("autoLeyLineOutcropConfig", "fightConfig", key)
-        for key in _SHARED_LEYLINE_KEYS
+        ("autoLeyLineOutcropConfig", "fightConfig", key) for key in _SHARED_LEYLINE_KEYS
     )
 
 
-def normalize_shared_defaults(
-    raw: Any, *, strict: bool = False
-) -> dict[str, Any]:
+def normalize_shared_defaults(raw: Any, *, strict: bool = False) -> dict[str, Any]:
     """规整共享默认为完整的扁平字典。
 
     ``raw`` 可为 JSON 字符串或 dict。存储/界面读取用 ``strict=False``（坏值回落）；

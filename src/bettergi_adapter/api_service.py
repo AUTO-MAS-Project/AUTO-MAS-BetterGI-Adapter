@@ -480,9 +480,7 @@ def read_autofight_defaults(script_id: str, user_id: str) -> dict:
     return autofight.normalize_shared_defaults(raw, strict=False)
 
 
-async def save_autofight_defaults(
-    script_id: str, user_id: str, settings: dict
-) -> dict:
+async def save_autofight_defaults(script_id: str, user_id: str, settings: dict) -> dict:
     """校验并保存共享 AutoFight 高级默认值；不直接写 BGI 原生配置。"""
 
     from bettergi_adapter.tools import autofight
@@ -498,9 +496,7 @@ async def save_autofight_defaults(
     return normalized
 
 
-def read_script_group_autofight(
-    script_id: str, user_id: str, *, name: str
-) -> dict:
+def read_script_group_autofight(script_id: str, user_id: str, *, name: str) -> dict:
     """读取自定义 ScriptGroup 的组级 AutoFight 高级字段。"""
 
     from bettergi_adapter.tools import autofight

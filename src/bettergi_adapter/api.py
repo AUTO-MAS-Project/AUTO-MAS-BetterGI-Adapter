@@ -1063,9 +1063,7 @@ async def get_bettergi_script_group_autofight_api(
     try:
         from bettergi_adapter import api_service as bettergi_api
 
-        data = bettergi_api.read_script_group_autofight(
-            scriptId, userId, name=name
-        )
+        data = bettergi_api.read_script_group_autofight(scriptId, userId, name=name)
         return BetterGIOneDragonSettingsOut(
             code=200,
             status="success",
