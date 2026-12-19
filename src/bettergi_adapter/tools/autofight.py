@@ -557,9 +557,7 @@ def materialize_group_team(
     meta = group.get(GROUP_TEAM_SELECTION_KEY) if isinstance(group, dict) else None
     mode = str(meta.get("mode") or "").strip().lower() if isinstance(meta, dict) else ""
     if mode == "fixed":
-        pathing = (
-            config.get("pathingConfig") if isinstance(config, dict) else None
-        )
+        pathing = config.get("pathingConfig") if isinstance(config, dict) else None
         party = _clean_team_name(
             pathing.get("partyName") if isinstance(pathing, dict) else ""
         )

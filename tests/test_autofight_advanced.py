@@ -520,7 +520,10 @@ def test_custom_group_independent_team_modes_roundtrip_and_preserve_other_fields
         assert (saved["teamMode"], saved["teamName"]) == (mode, "")
         owner = _read_json(copy_path)
         assert owner["config"]["pathingConfig"]["partyName"] == ""
-        assert owner["config"]["pathingConfig"]["autoFightConfig"]["strategyName"] == "固定策略"
+        assert (
+            owner["config"]["pathingConfig"]["autoFightConfig"]["strategyName"]
+            == "固定策略"
+        )
         if mode == "native":
             assert "masTeamSelection" not in owner
         else:
@@ -567,9 +570,7 @@ def test_custom_group_team_materialization_priority_and_legacy_native():
     assert resolved["pathingConfig"]["autoPickEnabled"] is False  # 其他原生字段不动
     assert fixed["config"]["pathingConfig"]["enabled"] is False  # owner 原对象未改
 
-    inherit = group(
-        {"enabled": False, "partyName": "旧残留"}, meta={"mode": "inherit"}
-    )
+    inherit = group({"enabled": False, "partyName": "旧残留"}, meta={"mode": "inherit"})
     resolved = autofight.materialize_group_team(inherit, " 通用队 ")
     assert resolved["pathingConfig"]["enabled"] is True
     assert resolved["pathingConfig"]["partyName"] == "通用队"
@@ -592,7 +593,10 @@ def test_custom_group_team_materialization_priority_and_legacy_native():
 
     # 启用中的旧组原生 partyName 本来就会生效：只读回显为固定队伍，仍不写元数据。
     enabled_legacy = group({"enabled": True, "partyName": "原生队伍"})
-    assert autofight.materialize_group_team(enabled_legacy, "通用队") is enabled_legacy["config"]
+    assert (
+        autofight.materialize_group_team(enabled_legacy, "通用队")
+        is enabled_legacy["config"]
+    )
     assert autofight.group_team_selection(enabled_legacy) == {
         "mode": "fixed",
         "teamName": "原生队伍",
@@ -618,9 +622,7 @@ def test_execution_segment_materializes_custom_team_with_fixed_priority(tmp_path
     pathing = built[0]["config"]["pathingConfig"]
     assert (pathing["enabled"], pathing["partyName"]) == (True, "主队")
     assert pathing["autoFightConfig"]["strategyName"] == "保持策略"
-    owner = _read_json(
-        tmp_path / "data" / sid / uid / "ScriptGroup" / "myroute.json"
-    )
+    owner = _read_json(tmp_path / "data" / sid / uid / "ScriptGroup" / "myroute.json")
     assert owner["masTeamSelection"] == {"mode": "fixed"}
     assert owner["config"]["pathingConfig"]["partyName"] == "主队"
 
@@ -632,9 +634,7 @@ def test_execution_segment_materializes_custom_team_with_fixed_priority(tmp_path
     )
     assert built[0]["config"]["pathingConfig"]["partyName"] == "通用队"
 
-    autofight.write_group_autofight(
-        tmp_path, sid, uid, "myroute", {"teamMode": "keep"}
-    )
+    autofight.write_group_autofight(tmp_path, sid, uid, "myroute", {"teamMode": "keep"})
     built = one_dragon_bridge.build_execution_segments(
         tmp_path, sid, uid, queue, [], kinds, general_party_name="通用队"
     )
@@ -820,7 +820,9 @@ def test_plugin_styles_not_double_scoped():
             encoding="utf-8"
         )
         header, _, inner = built.partition("\n")
-        assert header == '@scope (.mas-plugin-root[data-plugin-id="bettergi_adapter"]) {'
+        assert (
+            header == '@scope (.mas-plugin-root[data-plugin-id="bettergi_adapter"]) {'
+        )
         assert ".mas-plugin-root" not in inner
         if name == "user.css":
             assert ".bgi-number-full{width:100%}" in built

@@ -407,12 +407,15 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
     )
 
     stats = await api_service.copy_task_config(sid, uid)
-    assert stats == {
-        "source": "independent",
-        "target": "shared",
+    assert (
+        stats
+        == {
+            "source": "independent",
+            "target": "shared",
             "fields": 13,  # 任务字段含默认高级策略与适配层 AutoFightDefaults，随 owner 一起复制
-        "files": 1,
-    }
+            "files": 1,
+        }
+    )
     assert script.Shared.Plan == '{"steps":[9]}'
     assert script.Shared.Groups == ["自动秘境"]
     assert script.Shared.SeededAt
