@@ -539,5 +539,7 @@
   "plugins.bettergi_adapter.panel.editor.星期四": "星期四",
   "plugins.bettergi_adapter.panel.editor.星期五": "星期五",
   "plugins.bettergi_adapter.panel.editor.星期六": "星期六",
-  "plugins.bettergi_adapter.panel.editor.星期日": "星期日"
+  "plugins.bettergi_adapter.panel.editor.星期日": "星期日",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.label": "OBS 失败回放",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.tip": "仅在本托管的账号最终失败时保存回放。需在工具箱中配置并启用「OBS 失败回放」。"
 }

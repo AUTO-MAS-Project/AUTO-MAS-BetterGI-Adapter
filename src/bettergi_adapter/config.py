@@ -26,7 +26,14 @@ from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self, cast
 
-from auto_mas_core import ScriptEntry, TagItem, UserEntry, config_manager
+from auto_mas_core import (
+    Plugin,
+    ScriptEntry,
+    TagItem,
+    UserEntry,
+    config_manager,
+    ui_visibility,
+)
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -619,7 +626,20 @@ class BetterGIConfig(ScriptEntry):
             "不会单独用 runas 提权 BGI——提权后的 BGI 无法被 MAS 接管（OpenProcess 拒绝访问）或可靠终止。",
         )
 
+        failure_replay_enabled: Annotated[bool, ui(span=8)] = Field(
+            default=False, description="OBS 失败回放"
+        )
+
     Run: RunFields = Field(default_factory=RunFields)
+
+    @ui_visibility("Run.failure_replay_enabled")
+    def _failure_replay_visibility(self) -> UiVisibility:
+        return (
+            UiVisibility.SHOW
+            if Plugin.services.get("obs.save_replay") is not None
+            else UiVisibility.HIDE
+        )
+
     users: ConfigCollection[BetterGIUserConfig] = collection(BetterGIUserConfig)
 
     class Metadata(ScriptEntry.Info):

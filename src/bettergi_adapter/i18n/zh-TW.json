@@ -539,5 +539,7 @@
   "plugins.bettergi_adapter.panel.editor.星期四": "星期四",
   "plugins.bettergi_adapter.panel.editor.星期五": "星期五",
   "plugins.bettergi_adapter.panel.editor.星期六": "星期六",
-  "plugins.bettergi_adapter.panel.editor.星期日": "星期日"
+  "plugins.bettergi_adapter.panel.editor.星期日": "星期日",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.label": "OBS 失敗重播",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.tip": "僅在此託管的帳號最終失敗時儲存重播。請先在工具箱中設定並啟用「OBS 失敗重播」。"
 }

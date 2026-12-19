@@ -539,5 +539,7 @@
   "plugins.bettergi_adapter.panel.editor.星期四": "Thursday",
   "plugins.bettergi_adapter.panel.editor.星期五": "Friday",
   "plugins.bettergi_adapter.panel.editor.星期六": "Saturday",
-  "plugins.bettergi_adapter.panel.editor.星期日": "Sunday"
+  "plugins.bettergi_adapter.panel.editor.星期日": "Sunday",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.label": "OBS Failure Replay",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.tip": "Save a replay only after the final failure of an account in this configuration. Set up and enable OBS Failure Replay in the toolbox first."
 }
