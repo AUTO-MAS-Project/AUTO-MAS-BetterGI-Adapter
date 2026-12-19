@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import {
   CopyOutlined,
@@ -15,6 +15,7 @@ import type { UserActions } from './userActions'
 import type { Boss, Domain, Option } from '../../shared/api'
 import { type Value } from '../../shared/operations'
 import { saveTaskFields } from '../../shared/taskFields'
+import { teamSceneTone, type TeamSceneTone } from '../../shared/teamScenes'
 import {
   type DragonSettingField,
   LEY_LINE_COUNTRY_OPTIONS,
@@ -34,6 +35,7 @@ type Condition = Record<string, string>
 type Team = {
   name: string
   strategy: string
+  advancedStrategy: string
   note: string
   enabled: boolean
   scenes: Record<Scene, Condition[]>
@@ -91,6 +93,7 @@ const domainRegions = computed(() => options(props.domains.map(item => item.regi
 const empty = (): Team => ({
   name: '',
   strategy: '',
+  advancedStrategy: '',
   note: '',
   enabled: true,
   scenes: { domain: [], leyline: [], boss: [] },
@@ -161,6 +164,93 @@ function selectTeamStrategy(value: string) {
   }
 }
 
+// ---- 表格内联编辑：单击队伍名称/备注直接出输入框，高级策略始终保留文本框 ----
+type InlineField = 'name' | 'note'
+const inlineEdit = ref<{ index: number; field: InlineField; value: string } | null>(null)
+const inlineInput = ref<{ focus: () => void; select?: () => void } | null>(null)
+const inlineError = ref('')
+const advancedDrafts = ref<Record<number, string>>({})
+
+// 后端回读后丢弃旧索引的本地草稿，避免重排/删除后串行到其他队伍。
+watch(rows, () => {
+  advancedDrafts.value = {}
+})
+
+function editingInline(at: number, field: InlineField): boolean {
+  return inlineEdit.value?.index === at && inlineEdit.value.field === field
+}
+
+function startInlineEdit(at: number, field: InlineField, value?: string) {
+  if (disabled.value || modalOpen.value) return
+  inlineError.value = ''
+  inlineEdit.value = { index: at, field, value: String(value ?? '') }
+  void nextTick(() => {
+    inlineInput.value?.focus()
+    inlineInput.value?.select?.()
+  })
+}
+
+function setInlineValue(value: string) {
+  if (inlineEdit.value) inlineEdit.value.value = value
+}
+
+function cancelInlineEdit() {
+  inlineEdit.value = null
+}
+
+function commitInlineEdit() {
+  const edit = inlineEdit.value
+  if (!edit) return
+  inlineEdit.value = null
+  const row = rows.value[edit.index]
+  if (!row) return
+  const value = edit.field === 'name' ? edit.value.trim() : edit.value
+  if (edit.field === 'name') {
+    if (!value) {
+      inlineError.value = t('bettergiTeamNameRequired')
+      return
+    }
+    if (rows.value.some((item, at) => at !== edit.index && item.name === value)) {
+      inlineError.value = t('bettergiTeamNameExists')
+      return
+    }
+  }
+  if (value === String(row[edit.field] ?? '')) return
+  inlineError.value = ''
+  persist(
+    rows.value.map((item, at) => (at === edit.index ? { ...item, [edit.field]: value } : item))
+  )
+}
+
+function advancedValue(at: number, row: Team): string {
+  return Object.prototype.hasOwnProperty.call(advancedDrafts.value, at)
+    ? advancedDrafts.value[at]
+    : String(row.advancedStrategy ?? '')
+}
+
+function setAdvancedDraft(at: number, value: string) {
+  if (disabled.value || modalOpen.value) return
+  advancedDrafts.value = { ...advancedDrafts.value, [at]: value }
+}
+
+function commitAdvanced(at: number) {
+  if (!Object.prototype.hasOwnProperty.call(advancedDrafts.value, at)) return
+  const value = advancedDrafts.value[at]
+  const row = rows.value[at]
+  if (!row) return
+  if (value === String(row.advancedStrategy ?? '')) {
+    const next = { ...advancedDrafts.value }
+    delete next[at]
+    advancedDrafts.value = next
+    return
+  }
+  persist(
+    rows.value.map((item, index) =>
+      index === at ? { ...item, advancedStrategy: value } : item
+    )
+  )
+}
+
 function update(fields: Record<string, Value>) {
   void runOperation(async () => {
     await saveTaskFields(editor, fields)
@@ -174,8 +264,14 @@ function persist(next: Team[]) {
 function edit(at?: number) {
   index.value = at
   validation.value = ''
+  inlineError.value = ''
+  inlineEdit.value = null
   activeScene.value = 'domain'
   const row = at === undefined ? empty() : (JSON.parse(JSON.stringify(rows.value[at])) as Team)
+  row.advancedStrategy = String(row.advancedStrategy ?? '')
+  if (at !== undefined && advancedDrafts.value[at] !== undefined) {
+    row.advancedStrategy = advancedDrafts.value[at]
+  }
   row.scenes = { ...empty().scenes, ...row.scenes }
   draft.value = row
   modalOpen.value = true
@@ -194,9 +290,9 @@ function onDragEnd(event: { oldIndex?: number; newIndex?: number }) {
   persist(move(rows.value, oldIndex, newIndex))
 }
 
-/** 行内场景摘要：把已配条件渲染成标签（与 v5.10.0-beta.1 一致）。 */
-function sceneTags(team: Team): { key: string; text: string }[] {
-  const tags: { key: string; text: string }[] = []
+/** 行内场景摘要：按场景类别着色的标签。 */
+function sceneTags(team: Team): { key: string; text: string; tone: TeamSceneTone }[] {
+  const tags: { key: string; text: string; tone: TeamSceneTone }[] = []
   const push = (kind: Scene, condition: Condition) => {
     const text =
       kind === 'domain'
@@ -204,7 +300,12 @@ function sceneTags(team: Team): { key: string; text: string }[] {
         : kind === 'leyline'
           ? [condition.country, condition.type].filter(Boolean).join(' / ')
           : [condition.region, condition.boss].filter(Boolean).join(' / ')
-    if (text) tags.push({ key: `${kind}:${text}`, text })
+    if (!text) return
+    tags.push({
+      key: `${kind}:${text}`,
+      text,
+      tone: teamSceneTone(kind, condition, props.domains),
+    })
   }
   for (const condition of team.scenes.domain ?? []) push('domain', condition)
   for (const condition of team.scenes.leyline ?? []) push('leyline', condition)
@@ -318,6 +419,7 @@ const bossesInRegion = (region?: string): Option[] =>
             <span role="columnheader">{{ t('bettergiTeamEnabledColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamNameColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamStrategyColumn') }}</span>
+            <span role="columnheader">{{ t('bettergiTeamAdvancedStrategyColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamNoteColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamSceneColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamActionsColumn') }}</span>
@@ -354,12 +456,25 @@ const bossesInRegion = (region?: string): Option[] =>
                     "
                   />
                 </span>
+                <a-input
+                  v-if="editingInline(at, 'name')"
+                  ref="inlineInput"
+                  size="small"
+                  class="bgi-team-inline-input"
+                  :value="inlineEdit?.value"
+                  :disabled="disabled"
+                  @update:value="setInlineValue"
+                  @blur="commitInlineEdit"
+                  @press-enter="commitInlineEdit"
+                  @keydown.esc.stop.prevent="cancelInlineEdit"
+                />
                 <button
+                  v-else
                   type="button"
                   class="bgi-team-title"
                   role="cell"
                   :disabled="disabled"
-                  @click="edit(at)"
+                  @click="startInlineEdit(at, 'name', element.name)"
                 >
                   {{ element.name }}
                 </button>
@@ -375,16 +490,48 @@ const bossesInRegion = (region?: string): Option[] =>
                     <DownOutlined class="bgi-team-strategy-arrow" />
                   </button>
                 </div>
+                <div class="bgi-team-advanced" role="cell">
+                  <a-input
+                    size="small"
+                    class="bgi-team-advanced-input"
+                    :value="advancedValue(at, element)"
+                    :disabled="disabled || modalOpen"
+                    @update:value="(value: string) => setAdvancedDraft(at, value)"
+                    @blur="commitAdvanced(at)"
+                    @press-enter="commitAdvanced(at)"
+                  />
+                </div>
                 <div class="bgi-team-note" role="cell">
-                  <a-tag v-if="element.note" color="default">{{ element.note }}</a-tag>
-                  <span v-else class="bgi-team-muted">—</span>
+                  <a-input
+                    v-if="editingInline(at, 'note')"
+                    ref="inlineInput"
+                    size="small"
+                    class="bgi-team-inline-input"
+                    :value="inlineEdit?.value"
+                    :disabled="disabled"
+                    @update:value="setInlineValue"
+                    @blur="commitInlineEdit"
+                    @press-enter="commitInlineEdit"
+                    @keydown.esc.stop.prevent="cancelInlineEdit"
+                  />
+                  <button
+                    v-else
+                    type="button"
+                    class="bgi-team-inline-text"
+                    :disabled="disabled"
+                    :title="t('bettergiTeamNoteColumn')"
+                    @click="startInlineEdit(at, 'note', element.note)"
+                  >
+                    <span v-if="element.note">{{ element.note }}</span>
+                    <span v-else class="bgi-team-muted">—</span>
+                  </button>
                 </div>
                 <span class="bgi-team-scenes" role="cell">
                   <a-tag
                     v-for="tag in sceneTags(element)"
                     :key="tag.key"
                     size="small"
-                    class="bgi-team-scene-tag"
+                    :class="['bgi-team-scene-tag', `bgi-team-scene-tag--${tag.tone}`]"
                   >
                     {{ tag.text }}
                   </a-tag>
@@ -424,6 +571,7 @@ const bossesInRegion = (region?: string): Option[] =>
             </template>
           </draggable>
         </div>
+        <a-alert v-if="inlineError" type="error" show-icon :message="inlineError" />
 
         <a-modal
           :get-container="pluginPopupContainer"
@@ -440,12 +588,12 @@ const bossesInRegion = (region?: string): Option[] =>
                  「文字在左、控件在右」的横向排布（与左右两列不一致） -->
             <a-form layout="vertical" class="bgi-team-form">
               <a-row :gutter="[16, 0]">
-                <a-col :xs="24" :md="8">
+                <a-col :xs="24" :md="6">
                   <a-form-item :label="t('bettergiTeamNameColumn')">
                     <a-input v-model:value="form.name" size="large" :disabled="disabled" />
                   </a-form-item>
                 </a-col>
-                <a-col :xs="24" :md="8">
+                <a-col :xs="24" :md="6">
                   <SettingsPicker
                     :editor="editor"
                     :field="teamStrategyField"
@@ -455,7 +603,16 @@ const bossesInRegion = (region?: string): Option[] =>
                     @clear="clearDraftStrategy"
                   />
                 </a-col>
-                <a-col :xs="24" :md="8">
+                <a-col :xs="24" :md="6">
+                  <a-form-item :label="t('bettergiTeamAdvancedStrategyColumn')">
+                    <a-input
+                      v-model:value="form.advancedStrategy"
+                      size="large"
+                      :disabled="disabled"
+                    />
+                  </a-form-item>
+                </a-col>
+                <a-col :xs="24" :md="6">
                   <a-form-item :label="t('bettergiTeamNoteColumn')">
                     <a-input v-model:value="form.note" size="large" :disabled="disabled" />
                   </a-form-item>
@@ -578,7 +735,7 @@ const bossesInRegion = (region?: string): Option[] =>
 
 <style scoped>
 .bgi-team-table {
-  --bgi-team-columns: 28px 44px minmax(120px, 1.05fr) minmax(170px, 1.45fr) minmax(100px, 0.8fr) minmax(220px, 1.8fr) 112px;
+  --bgi-team-columns: 28px 44px minmax(110px, 0.95fr) minmax(170px, 1.3fr) minmax(170px, 1.35fr) minmax(90px, 0.75fr) minmax(220px, 1.65fr) 112px;
   border: 1px solid var(--ant-color-border-secondary);
   border-radius: 8px;
   overflow-x: auto;
@@ -590,20 +747,20 @@ const bossesInRegion = (region?: string): Option[] =>
   grid-template-columns: var(--bgi-team-columns);
   align-items: center;
   gap: 8px;
-  min-width: 920px;
+  min-width: 1100px;
   padding: 9px 12px;
   border-bottom: 1px solid var(--ant-color-border-secondary);
   background: var(--ant-color-fill-quaternary, rgba(128, 128, 128, 0.06));
-  color: var(--ant-color-text-secondary);
+  color: #000;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.5;
 }
 
 .bgi-team-list {
   display: flex;
   flex-direction: column;
-  min-width: 920px;
+  min-width: 1100px;
 }
 
 .bgi-team-row {
@@ -614,6 +771,7 @@ const bossesInRegion = (region?: string): Option[] =>
   padding: 8px 12px;
   border-bottom: 1px solid var(--ant-color-border-secondary);
   background: var(--ant-color-bg-container);
+  color: #000;
   transition: background 0.15s ease;
 }
 
@@ -627,13 +785,6 @@ const bossesInRegion = (region?: string): Option[] =>
 
 .bgi-team-row--selected {
   background: var(--ant-color-primary-bg, rgba(22, 119, 255, 0.08));
-}
-
-.bgi-team-row--disabled .bgi-team-title,
-.bgi-team-row--disabled .bgi-team-strategy,
-.bgi-team-row--disabled .bgi-team-note,
-.bgi-team-row--disabled .bgi-team-scenes {
-  opacity: 0.55;
 }
 
 .bgi-team-toolbar {
@@ -670,7 +821,7 @@ const bossesInRegion = (region?: string): Option[] =>
   border: none;
   background: transparent;
   padding: 4px 0;
-  color: var(--ant-color-text);
+  color: #000;
   font: inherit;
   font-weight: 500;
   text-align: left;
@@ -701,7 +852,7 @@ const bossesInRegion = (region?: string): Option[] =>
   border: 1px solid var(--ant-color-border, #d9d9d9);
   border-radius: 6px;
   background: var(--ant-color-bg-container);
-  color: var(--ant-color-text);
+  color: #000;
   font: inherit;
   line-height: 1.5;
   text-align: left;
@@ -746,12 +897,37 @@ const bossesInRegion = (region?: string): Option[] =>
   min-width: 0;
 }
 
-.bgi-team-note :deep(.ant-tag) {
-  max-width: 100%;
-  margin-inline-end: 0;
+.bgi-team-inline-text {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: #000;
+  font: inherit;
+  text-align: left;
+  cursor: text;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.bgi-team-inline-text:disabled {
+  cursor: not-allowed;
+}
+
+.bgi-team-inline-input,
+.bgi-team-advanced-input {
+  width: 100%;
+}
+
+.bgi-team-inline-input :deep(input),
+.bgi-team-advanced-input {
+  color: #000;
+}
+
+.bgi-team-advanced {
+  min-width: 0;
 }
 
 .bgi-team-actions {
@@ -762,6 +938,49 @@ const bossesInRegion = (region?: string): Option[] =>
 
 .bgi-team-muted {
   color: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.25));
+}
+
+/* 匹配场景标签：按场景类型着色，带同色系边框。 */
+.bgi-team-scene-tag--blue {
+  border-color: #1677ff !important;
+  background: #e6f4ff !important;
+  color: #0958d9 !important;
+}
+
+.bgi-team-scene-tag--green {
+  border-color: #52c41a !important;
+  background: #f6ffed !important;
+  color: #237804 !important;
+}
+
+.bgi-team-scene-tag--orange {
+  border-color: #fa8c16 !important;
+  background: #fff7e6 !important;
+  color: #d46b08 !important;
+}
+
+.bgi-team-scene-tag--red {
+  border-color: #ff4d4f !important;
+  background: #fff1f0 !important;
+  color: #cf1322 !important;
+}
+
+.bgi-team-scene-tag--purple {
+  border-color: #722ed1 !important;
+  background: #f9f0ff !important;
+  color: #531dab !important;
+}
+
+.bgi-team-scene-tag--gold {
+  border-color: #d4a017 !important;
+  background: #fffbe6 !important;
+  color: #8d6400 !important;
+}
+
+.bgi-team-scene-tag--neutral {
+  border-color: #8c8c8c !important;
+  background: #fafafa !important;
+  color: #000 !important;
 }
 /* 场景条件行：标签固定、控件等宽铺开，长标签不换行（避免控件被挤到下一行） */
 .bgi-condition-row {

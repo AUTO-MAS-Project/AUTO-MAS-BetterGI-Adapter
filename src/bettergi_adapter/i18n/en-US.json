@@ -119,6 +119,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiServerEurope": "Europe",
   "plugins.bettergi_adapter.panel.editor.bettergiServerTwHkMo": "TW/HK/MO",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamAdd": "Add team",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedStrategyColumn": "Advanced strategy",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamConfig": "Team configuration",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamGeneralHint": "Falls back to every unmatched combat task; cannot be deleted",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamActionsColumn": "Actions",

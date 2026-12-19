@@ -13,6 +13,8 @@ const props = defineProps<{
   t: (key: string) => string
   options: Option[]
   current?: string
+  /** 缺省为页面标题「通用战斗策略」；队伍/自定义配置组可传入对应字段标题。 */
+  title?: string
 }>()
 
 const emit = defineEmits<{
@@ -31,7 +33,7 @@ function choose(value: string) {
   <a-modal
     :get-container="pluginPopupContainer"
     :open="props.open"
-    :title="props.t('bettergiBattleStrategy')"
+    :title="props.title || props.t('bettergiBattleStrategy')"
     :footer="null"
     :width="560"
     :z-index="1100"

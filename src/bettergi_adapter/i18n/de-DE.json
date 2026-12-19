@@ -119,6 +119,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiServerEurope": "Europa",
   "plugins.bettergi_adapter.panel.editor.bettergiServerTwHkMo": "TW/HK/MO",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamAdd": "Team hinzufügen",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedStrategyColumn": "Erweiterte Strategie",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamConfig": "Konfiguration des Teams",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamGeneralHint": "Fallt auf jede unerreichte Kampfaufgabe zurück; kann nicht gelöscht werden",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamActionsColumn": "Aktionen",

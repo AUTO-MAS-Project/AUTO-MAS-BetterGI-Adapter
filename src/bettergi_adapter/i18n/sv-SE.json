@@ -119,6 +119,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiServerEurope": "Europa",
   "plugins.bettergi_adapter.panel.editor.bettergiServerTwHkMo": "TW/HK/MO",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamAdd": "Lägga till lag",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedStrategyColumn": "Avancerad strategi",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamConfig": "Teamkonfiguration",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamGeneralHint": "Falls tillbaka till varje oöverträffad stridsuppgift; kan inte raderas",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamActionsColumn": "Åtgärder",

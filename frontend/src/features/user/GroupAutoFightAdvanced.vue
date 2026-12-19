@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
 import {
   AUTOFIGHT_GROUP_FIELDS,
@@ -7,6 +8,8 @@ import {
 } from '../../shared/autofightSchema'
 import type { UserActions } from './userActions'
 import SettingInput from './SettingInput.vue'
+import SettingsPicker from './SettingsPicker.vue'
+import StrategyPickerModal from './StrategyPickerModal.vue'
 
 /**
  * 自定义 ScriptGroup 的「战斗策略高级」页。
@@ -26,6 +29,83 @@ const emit = defineEmits<{ saved: [] }>()
 type Settings = Record<string, Value>
 const AUTOSAVE_MS = 500
 const optionBlocks = computed(() => autoFightOptionBlocks(AUTOFIGHT_GROUP_FIELDS))
+const CHOOSE_TEAM = '__bettergi_choose_combat_team__'
+const strategies = ref<Option[]>([])
+const strategyOpen = ref(false)
+const pickingTeam = ref(false)
+const configuredTeams = computed(() => {
+  const raw = props.editor.values.value.OneDragon?.Teams
+  try {
+    const list = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (!Array.isArray(list)) return []
+    return list
+      .filter(item => item && typeof item.name === 'string' && item.name)
+      .map(item => ({
+        name: String(item.name),
+        strategy: String(item.strategy ?? ''),
+      }))
+  } catch {
+    return []
+  }
+})
+const strategyLabel = computed(() => {
+  const raw = String(data.value.strategyName ?? '')
+  if (!raw) return strategies.value[0]?.label ?? ''
+  return strategies.value.find(item => item.value === raw)?.label ?? raw
+})
+const strategyCurrent = computed(
+  () => String(data.value.strategyName ?? '') || strategies.value[0]?.value || ''
+)
+const strategyOptions = computed<Option[]>(() => {
+  if (pickingTeam.value) {
+    return configuredTeams.value.map(team => ({
+      value: team.name,
+      label: team.strategy ? `${team.name} · ${team.strategy}` : team.name,
+    }))
+  }
+  return [
+    { value: CHOOSE_TEAM, label: '选择战斗队伍' },
+    ...strategies.value,
+  ]
+})
+const strategyTitle = computed(() =>
+  pickingTeam.value ? '选择战斗队伍' : props.t('选择战斗策略')
+)
+
+async function loadStrategies() {
+  try {
+    const result = await props.editor.get<{ data: Option[] }>('strategies')
+    strategies.value = result.data ?? []
+  } catch (cause) {
+    props.editor.report(cause)
+  }
+}
+
+onMounted(() => void loadStrategies())
+
+function openStrategyPicker() {
+  if (props.disabled) return
+  pickingTeam.value = false
+  strategyOpen.value = true
+}
+
+function chooseStrategy(value: string) {
+  if (value === CHOOSE_TEAM) {
+    pickingTeam.value = true
+    return
+  }
+  if (pickingTeam.value) {
+    const team = configuredTeams.value.find(item => item.name === value)
+    const fallback = String(
+      props.editor.values.value.OneDragon?.AutoBossStrategyName ?? ''
+    )
+    update('strategyName', team?.strategy || fallback || strategies.value[0]?.value || '')
+    strategyOpen.value = false
+    return
+  }
+  update('strategyName', value)
+  strategyOpen.value = false
+}
 
 const data = ref<Settings>({})
 const loading = ref(false)
@@ -138,16 +218,29 @@ onBeforeUnmount(() => {
           :key="block.key || `general-${index}`"
         >
           <div v-if="!block.key" class="bettergi-autofight-general">
-            <SettingInput
+            <template
               v-for="field in block.fields"
               :key="field.key"
-              :editor="editor"
-              :field="field"
-              :value="data[field.key]"
-              :options="field.options"
-              :disabled="disabled"
-              @change="update(field.key, $event)"
-            />
+            >
+              <SettingsPicker
+                v-if="field.key === 'strategyName'"
+                :editor="editor"
+                :field="field"
+                :value="strategyLabel"
+                :disabled="disabled"
+                @pick="openStrategyPicker"
+                @clear="update('strategyName', '')"
+              />
+              <SettingInput
+                v-else
+                :editor="editor"
+                :field="field"
+                :value="data[field.key]"
+                :options="field.options"
+                :disabled="disabled"
+                @change="update(field.key, $event)"
+              />
+            </template>
           </div>
           <details v-else class="bettergi-autofight-option-group">
             <summary class="bettergi-autofight-option-summary">
@@ -160,20 +253,41 @@ onBeforeUnmount(() => {
               </span>
             </summary>
             <div class="bettergi-autofight-option-body">
-              <SettingInput
+              <template
                 v-for="field in block.fields"
                 :key="field.key"
-                :editor="editor"
-                :field="field"
-                :value="data[field.key]"
-                :options="field.options"
-                :disabled="disabled"
-                @change="update(field.key, $event)"
-              />
+              >
+                <SettingsPicker
+                  v-if="field.key === 'strategyName'"
+                  :editor="editor"
+                  :field="field"
+                  :value="strategyLabel"
+                  :disabled="disabled"
+                  @pick="openStrategyPicker"
+                  @clear="update('strategyName', '')"
+                />
+                <SettingInput
+                  v-else
+                  :editor="editor"
+                  :field="field"
+                  :value="data[field.key]"
+                  :options="field.options"
+                  :disabled="disabled"
+                  @change="update(field.key, $event)"
+                />
+              </template>
             </div>
           </details>
         </template>
       </div>
     </a-spin>
+    <StrategyPickerModal
+      v-model:open="strategyOpen"
+      :t="t"
+      :title="strategyTitle"
+      :options="strategyOptions"
+      :current="pickingTeam ? '' : strategyCurrent"
+      @select="chooseStrategy"
+    />
   </div>
 </template>

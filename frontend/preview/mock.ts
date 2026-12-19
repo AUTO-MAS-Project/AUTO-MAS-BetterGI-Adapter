@@ -59,17 +59,26 @@ const TEAMS = JSON.stringify([
   {
     name: '主队',
     strategy: '',
+    advancedStrategy: '预留高级策略',
     note: '日常都用这队',
     enabled: true,
     scenes: {
-      domain: [{ region: '璃月', domain: '华池岩岫' }],
-      leyline: [{ country: '蒙德', type: '启示之花' }],
+      domain: [
+        { region: '璃月', domain: '华池岩岫' },
+        { region: '璃月', domain: '无妄引咎密宫' },
+        { region: '枫丹', domain: '罪祸的终末' },
+      ],
+      leyline: [
+        { country: '蒙德', type: '启示之花' },
+        { country: '璃月', type: '藏金之花' },
+      ],
       boss: [{ region: '璃月', boss: '纯水精灵' }],
     },
   },
   {
     name: '好感队',
     strategy: '雷电将军-班尼特-行秋-香菱',
+    advancedStrategy: '',
     note: '',
     enabled: true,
     scenes: { domain: [], leyline: [], boss: [{ region: '璃月', boss: '纯水精灵' }] },
@@ -215,8 +224,12 @@ export function createPanel(): PluginPanelContext {
     SEEN.push(`${method} ${path.split('?')[0]}`)
     const clean = path.split('?')[0]
     if (method === 'POST') {
-      void payload
       revision.value += 1
+      if (clean.endsWith('/bettergi/script-group/autofight')) {
+        const settings = (payload as { settings?: Record<string, unknown> } | undefined)?.settings
+        if (settings) Object.assign(AUTOFIGHT_GROUP, settings)
+        return body(AUTOFIGHT_GROUP) as never as T
+      }
       return body({}) as never as T
     }
     if (clean.endsWith('/bettergi/strategies')) return body(STRATEGIES) as never as T

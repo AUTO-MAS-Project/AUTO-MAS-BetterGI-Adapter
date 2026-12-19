@@ -119,6 +119,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiServerEurope": "欧服",
   "plugins.bettergi_adapter.panel.editor.bettergiServerTwHkMo": "港澳台服",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamAdd": "添加队伍",
+  "plugins.bettergi_adapter.panel.editor.bettergiTeamAdvancedStrategyColumn": "高级策略",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamConfig": "队伍配置",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamGeneralHint": "兜底所有未命中场景的战斗任务，不可删除",
   "plugins.bettergi_adapter.panel.editor.bettergiTeamActionsColumn": "操作",
