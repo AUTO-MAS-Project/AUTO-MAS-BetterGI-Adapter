@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from bettergi_adapter.AutoProxy import AutoProxyTask
 from bettergi_adapter.tools import autofight, one_dragon, one_dragon_bridge
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _write_json(path, data):
@@ -609,6 +612,33 @@ def test_shareable_model_contains_hidden_defaults_field(tmp_path):
     fields = BetterGIUserConfig.model_fields["OneDragon"].annotation.model_fields
     assert "AutoFightDefaults" in fields
     assert fields["AutoFightDefaults"].default_factory() == "{}"
+
+
+def test_plugin_styles_not_double_scoped():
+    """构建器已统一包 @scope；源码再写插件根前缀会在真实宿主里匹配不到自身。"""
+
+    source_root = ROOT / "frontend" / "src"
+    style_files = [
+        *source_root.rglob("*.css"),
+        *source_root.rglob("*.vue"),
+    ]
+    prefixed = [
+        str(path.relative_to(ROOT))
+        for path in style_files
+        if ".mas-plugin-root[data-plugin-id" in path.read_text(encoding="utf-8")
+    ]
+    assert prefixed == []
+
+    for name in ("user.css", "script.css"):
+        built = (ROOT / "src" / "bettergi_adapter" / "ui" / name).read_text(
+            encoding="utf-8"
+        )
+        header, _, inner = built.partition("\n")
+        assert header == '@scope (.mas-plugin-root[data-plugin-id="bettergi_adapter"]) {'
+        assert ".mas-plugin-root" not in inner
+        if name == "user.css":
+            assert ".bgi-number-full{width:100%}" in built
+            assert ".bgi-form-label{" in built
 
 
 async def test_shared_defaults_roundtrip_through_api_service(monkeypatch, tmp_path):

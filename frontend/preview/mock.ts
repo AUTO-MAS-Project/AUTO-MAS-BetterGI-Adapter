@@ -89,6 +89,73 @@ const PLAN = JSON.stringify({
   ],
 })
 
+const AUTOFIGHT_DEFAULTS = {
+  enabled: false,
+  enableCombatTargeting: false,
+  lockLostWaitTime: 0.5,
+  targetingDetectionInterval: 50,
+  damageNumberRecognitionMode: 2,
+  drawRecognitionResults: true,
+  swimmingEnabled: true,
+  actionSchedulerByCd: '',
+  guardianAvatar: '',
+  guardianCombatSkip: false,
+  guardianAvatarHold: false,
+  burstEnabled: false,
+  'finishDetectConfig.fastCheckEnabled': false,
+  'finishDetectConfig.fastCheckParams': '',
+  'finishDetectConfig.checkAfterSwitchAvatar': false,
+  'finishDetectConfig.checkEndDelay': '0.4;钟离,1.4;',
+  'finishDetectConfig.beforeDetectDelay': '0.4',
+  'finishDetectConfig.rotateFindEnemyEnabled': false,
+  'finishDetectConfig.rotaryFactor': 12,
+  'finishDetectConfig.isFirstCheck': false,
+  'finishDetectConfig.checkBeforeBurst': false,
+  'finishDetectConfig.skipFightEndCheckWhenEnemyVisible': false,
+  'finishDetectConfig.blockCheckBeforeBattleSeconds': 0,
+  'finishDetectConfig.paimonEndCheckEnabled': false,
+  'finishDetectConfig.paimonEndCheckDelay': 0.2,
+}
+
+const AUTOFIGHT_GROUP = {
+  autoFightEnabled: true,
+  strategyName: '根据队伍自动选择',
+  fightFinishDetectEnabled: true,
+  actionSchedulerByCd: '',
+  onlyPickEliteDropsMode: 'Closed',
+  pickDropsAfterFightEnabled: true,
+  pickDropsAfterFightSeconds: 15,
+  battleThresholdForLoot: null,
+  kazuhaPickupEnabled: true,
+  qinDoublePickUp: false,
+  guardianAvatar: '',
+  guardianCombatSkip: false,
+  guardianAvatarHold: false,
+  burstEnabled: false,
+  kazuhaPartyName: '',
+  swimmingEnabled: true,
+  expBasedPickupEnabled: false,
+  timeout: 120,
+  enableCombatTargeting: false,
+  lockLostWaitTime: 0.5,
+  targetingDetectionInterval: 50,
+  damageNumberRecognitionMode: 2,
+  drawRecognitionResults: true,
+  'finishDetectConfig.fastCheckEnabled': false,
+  'finishDetectConfig.fastCheckParams': '',
+  'finishDetectConfig.checkAfterSwitchAvatar': false,
+  'finishDetectConfig.checkEndDelay': '0.4;钟离,1.4;',
+  'finishDetectConfig.beforeDetectDelay': '0.4',
+  'finishDetectConfig.rotateFindEnemyEnabled': false,
+  'finishDetectConfig.rotaryFactor': 12,
+  'finishDetectConfig.isFirstCheck': false,
+  'finishDetectConfig.checkBeforeBurst': false,
+  'finishDetectConfig.skipFightEndCheckWhenEnemyVisible': false,
+  'finishDetectConfig.blockCheckBeforeBattleSeconds': 0,
+  'finishDetectConfig.paimonEndCheckEnabled': false,
+  'finishDetectConfig.paimonEndCheckDelay': 0.2,
+}
+
 const TEAPOT_PURCHASE_PREVIEWS: Record<string, unknown[]> = {
   teapot: ['星期三', '须臾树脂', '祝圣精华'],
   'teapot-legacy': ['须臾树脂'],
@@ -161,6 +228,10 @@ export function createPanel(): PluginPanelContext {
     if (clean.endsWith('/bettergi/domain-catalog')) return body(DOMAINS) as never as T
     if (clean.endsWith('/bettergi/one-dragon/configs')) return body([{ value: '默认配置', label: '默认配置' }]) as never as T
     if (clean.endsWith('/bettergi/one-dragon/custom-groups')) return body([]) as never as T
+    if (clean.endsWith('/bettergi/autofight/defaults'))
+      return body(AUTOFIGHT_DEFAULTS) as never as T
+    if (clean.endsWith('/bettergi/script-group/autofight'))
+      return body(AUTOFIGHT_GROUP) as never as T
     if (clean.endsWith('/bettergi/game-info'))
       return flat({ installPath: 'D:\\Genshin\\YuanShen.exe', globalPath: 'D:\\Genshin\\YuanShen.exe', channel: '官服' }) as never as T
     if (clean.endsWith('/bettergi/one-dragon/settings'))
@@ -196,6 +267,7 @@ export function createPanel(): PluginPanelContext {
         LeyLineDefaultStrategy: '',
         LeyLineDefaultCountry: '璃月',
         LeyLineDefaultType: '藏金之花',
+        LeyLineTimeout: 120,
         LeyLineMondayTeam: '主队',
         LeyLineMondayStrategy: '',
         LeyLineMondayCountry: '蒙德',
@@ -206,6 +278,13 @@ export function createPanel(): PluginPanelContext {
         LeyLineTuesdayCountry: '璃月',
         LeyLineTuesdayType: '藏金之花',
         LeyLineRunTuesday: false,
+        AutoBossName: '纯水精灵',
+        AutoBossTeamName: '主队',
+        AutoBossStrategyName: '',
+        AutoBossReviveRetryCount: 3,
+        AutoBossReturnToStatueAfterEachRound: false,
+        AutoBossRewardRecognitionEnabled: false,
+        AutoBossTimeout: 240,
       }) as never as T
     if (clean.includes('/bettergi/global-domain/settings')) return body({}) as never as T
     if (clean.includes('/bettergi/global-stygian/settings')) return body({}) as never as T
