@@ -712,7 +712,13 @@ def _instance_base_name(name: str) -> str:
 
 
 def read_user_script_group(
-    root: Path, script_id: str, user_id: str, name: str, *, owner: str | None = None
+    root: Path,
+    script_id: str,
+    user_id: str,
+    name: str,
+    *,
+    owner: str | None = None,
+    source_name: str | None = None,
 ) -> dict[str, Any]:
     """读取某 owner 的配置组 json（owner 副本 → BGI 实配的种子顺序）。
 
@@ -749,9 +755,11 @@ def read_user_script_group(
         return group
     # 多实例回退：实例名（组名-{uid}）既无专属副本、BGI 也无同名实配 → 继承基名内容。
     # 非首实例据此正常展示设置；只有用户在右栏保存后才生成实例专属副本（设置独立）。
-    base = _instance_base_name(name)
+    base = source_name or _instance_base_name(name)
     if base and base != name:
-        return read_user_script_group(root, script_id, owner, base, owner=owner)
+        return read_user_script_group(
+            root, script_id, owner, base, owner=owner, source_name=base
+        )
     return existing
 
 
@@ -2363,8 +2371,12 @@ def restore_global_battle_config(
         if not isinstance(config, dict):
             return
         changed = False
-        for leaf in _ALL_RUNTIME_GLOBAL_LEAVES:
-            existed, value = snapshot.get(leaf, (False, None))
+        resin_parents = {(segment, "resinUsage") for segment in _GLOBAL_RESIN_SEGMENTS}
+        # 只还原快照里明确登记的叶子：共享 AutoFight 默认值按实际注入逐项补登记，
+        # 未注入（或总开关关闭）时这里不会触碰运行期间由原生设置写入的新值。
+        restore_leaves = [leaf for leaf in snapshot if leaf not in resin_parents]
+        for leaf in restore_leaves:
+            existed, value = snapshot[leaf]
             if _restore_leaf(config, leaf, existed, value):
                 changed = True
         # BGI 可在运行中把旧字段迁移为完整对象；原先缺失/null/空对象须整体恢复。
@@ -2375,9 +2387,33 @@ def restore_global_battle_config(
                 if not isinstance(value, dict) or not value:
                     changed |= _restore_leaf(config, leaf, existed, value)
         if changed:
-            for leaf in _ALL_RUNTIME_GLOBAL_LEAVES:
+            for leaf in restore_leaves:
                 if len(leaf) > 2 and snapshot.get(leaf[:2]) == (True, {}):
                     continue  # 原本就存在的空树脂对象不能被祖先清理删除。
+                _prune_empty_ancestors(config, leaf)
+            write_file(_global_config_path(root), config)
+
+
+def restore_global_battle_leaves(
+    root: Path, snapshot: dict[tuple[str, ...], tuple[bool, Any]]
+) -> None:
+    """只还原传入快照中的运行时叶子（共享 AutoFight 默认的阶段级撤回用）。
+
+    不扫描全局叶子全集：未登记（未实际注入）的字段一律不碰，适合在内置战斗阶段结束
+    而后续还要运行自定义组时提前恢复，保留原生设置在其余阶段产生的新值。
+    """
+    if not snapshot:
+        return
+    with GLOBAL_CONFIG_LOCK:
+        config = read_file(_global_config_path(root))
+        if not isinstance(config, dict):
+            return
+        changed = False
+        for leaf, (existed, value) in snapshot.items():
+            if _restore_leaf(config, leaf, existed, value):
+                changed = True
+        if changed:
+            for leaf in snapshot:
                 _prune_empty_ancestors(config, leaf)
             write_file(_global_config_path(root), config)
 
@@ -2503,6 +2539,8 @@ _ALL_RUNTIME_GLOBAL_LEAVES = (
     + _GLOBAL_DOMAIN_LEAVES
     + _TRAINING_GUIDE_NATIVE_FALLBACK_LEAVES
     + _GLOBAL_STYGIAN_EXTRA_LEAVES
+    # 「战斗策略高级」共享默认的 AutoFight/地花叶子由 apply_shared_defaults 在真正
+    # 改写时逐项登记到运行快照，不在此无条件还原（总开关关闭时完全不能触碰）。
     # 只还原面板会改写的新树脂叶子，保留档位、可用树脂及其他原生设置。
     + tuple(
         (segment, "resinUsage", *leaf)

@@ -64,6 +64,7 @@ from .tools import (
     account_switch,
     account_switch_native,
     archive_mas_runtime_backup,
+    autofight,
     boss_claim,
     config_source,
     game_info,
@@ -722,6 +723,14 @@ class AutoProxyTask(AutoProxyWorker):
         # 执行层「段」组文件与组名（按左栏队列顺序切分，运行结束删除）
         self._materialized_exec_groups: list[Path] = []
         self.exec_group_names: list[str] = []
+        # 本次真实会运行的阶段类型：共享 AutoFight 默认只能在内置战斗实际运行、
+        # 且没有混排自定义组时注入，避免全局覆盖串给继承原生的自定义路线。
+        self._exec_runs_builtin_combat = False
+        self._exec_runs_custom_groups = False
+        self._native_runs_builtin_combat = False
+        self._native_runs_custom_groups = False
+        # 执行层每个段按队列顺序记录 (BGI 组名, 作用域 builtin/custom)。
+        self._exec_group_scopes: list[tuple[str, str]] = []
         # 执行层「部分失败」的步数：单步失败已跳过继续、不判负，但状态/通知要标出来
         self.partial_failed_steps = 0
         self.warning_steps = 0
@@ -748,6 +757,11 @@ class AutoProxyTask(AutoProxyWorker):
         由 ``_restore_one_dragon_config`` 在结束后删除。
         ``exclude_task_names`` 用于路径 B：把已改由执行层直连的战斗 4 项从一条龙副本过滤掉。
         """
+        self._exec_runs_builtin_combat = False
+        self._exec_runs_custom_groups = False
+        self._native_runs_builtin_combat = False
+        self._native_runs_custom_groups = False
+        self._exec_group_scopes = []
         if not self.use_mas_config:
             # 原生来源：覆写常规配置开启才接管写入，且写的是 BGI 那份原生配置（非 MAS 槽位）
             self._write_native_one_dragon(exclude_task_names=exclude_task_names)
@@ -809,23 +823,47 @@ class AutoProxyTask(AutoProxyWorker):
         self._materialized_exec_groups = []
         self.exec_group_names = []
         if self.plan_mode or self.custom_exec_enabled:
+            segments = one_dragon_bridge.build_execution_segments(
+                root_path=self.script_root_path,
+                script_id=self.script_info.script_id,
+                user_id=self.cur_user_item.user_id,
+                queue=execution_queue,
+                plan_steps=self.exec_plan_steps,
+                custom_kinds=CUSTOM_EXEC_KINDS,
+                default_strategy_path=self.default_strategy_path,
+                owner=self.config_owner,
+            )
+            self._exec_runs_builtin_combat = any(
+                segment.get("scope") == "builtin" for segment in segments
+            )
+            self._exec_runs_custom_groups = any(
+                segment.get("scope") == "custom" for segment in segments
+            )
             self._materialized_exec_groups = one_dragon_bridge.write_execution_groups(
                 self.script_root_path,
                 self.cur_user_item.user_id,
-                one_dragon_bridge.build_execution_segments(
-                    root_path=self.script_root_path,
-                    script_id=self.script_info.script_id,
-                    user_id=self.cur_user_item.user_id,
-                    queue=execution_queue,
-                    plan_steps=self.exec_plan_steps,
-                    custom_kinds=CUSTOM_EXEC_KINDS,
-                    default_strategy_path=self.default_strategy_path,
-                    owner=self.config_owner,
-                ),
+                segments,
             )
             self.exec_group_names = [
                 str(p.stem) for p in self._materialized_exec_groups
             ]
+            self._exec_group_scopes = [
+                (str(path.stem), str(segment.get("scope") or "custom"))
+                for path, segment in zip(
+                    self._materialized_exec_groups, segments, strict=True
+                )
+            ]
+        runtime_slot = one_dragon.load_one_dragon(
+            self.script_root_path, one_dragon.launch_slot_name()
+        )
+        self._native_runs_builtin_combat = bool(
+            set(one_dragon.enabled_one_dragon_task_names(runtime_slot))
+            & one_dragon_bridge.BUILTIN_COMBAT_STEPS
+        )
+        self._native_runs_custom_groups = any(
+            group.get("enabled")
+            for group in one_dragon._custom_groups_from_config(runtime_slot)
+        )
         # 通用战斗队伍/策略先补写进全局 config.json（秘境/地脉花/幽境危战读取段）；
         # 优先级：右栏配置 > 顶部通用（通用仅兜底）
         one_dragon.apply_global_battle_team(self.script_root_path, party_name)
@@ -1024,6 +1062,56 @@ class AutoProxyTask(AutoProxyWorker):
             raise ValueError(f"一条龙配置「{name}」缺失或任务启用表无效")
         return any(flags.values())
 
+    def _execution_batches(self) -> list[tuple[list[str], str]]:
+        """按原队列顺序合并相邻同作用域的执行层段，返回 ``(组名列表, scope)``。"""
+        batches: list[tuple[list[str], str]] = []
+        for group_name, scope in self._exec_group_scopes:
+            if batches and batches[-1][1] == scope:
+                batches[-1][0].append(group_name)
+            else:
+                batches.append(([group_name], scope))
+        return batches
+
+    def _shared_autofight_settings_enabled(self) -> bool:
+        if not self.use_mas_config:
+            return False
+        defaults = autofight.normalize_shared_defaults(
+            getattr(self.od_fields, "AutoFightDefaults", "{}")
+        )
+        return bool(defaults.get("enabled"))
+
+    def _apply_shared_autofight_defaults(
+        self,
+    ) -> dict[tuple[str, ...], tuple[bool, Any]]:
+        """为内置战斗阶段注入共享默认，返回本次实际注入叶子的原始值回执。"""
+        if not self._shared_autofight_settings_enabled():
+            return {}
+        snapshot = self._reseed_global_config
+        if snapshot is None:
+            return {}
+        receipt: dict[tuple[str, ...], tuple[bool, Any]] = {}
+        if autofight.apply_shared_defaults(
+            self.script_root_path,
+            getattr(self.od_fields, "AutoFightDefaults", "{}"),
+            snapshot=receipt,
+        ):
+            snapshot.update(receipt)
+            logger.info(
+                f"已为账号 {self.cur_user_item.name} 应用共享 AutoFight 高级默认值"
+            )
+        return receipt
+
+    def _restore_shared_autofight_stage(
+        self, receipt: dict[tuple[str, ...], tuple[bool, Any]]
+    ) -> None:
+        """内置战斗阶段结束后立刻撤回本阶段注入，供后续自定义阶段读回原生值。"""
+        if not receipt:
+            return
+        autofight.restore_shared_defaults(self.script_root_path, receipt)
+        if self._reseed_global_config is not None:
+            for leaf in receipt:
+                self._reseed_global_config.pop(leaf, None)
+
     def _native_one_dragon_task_names(self) -> list[str]:
         """本次启动的一条龙配置里「启用的一条龙内置任务」名（按 ``TaskOrder`` 顺序）。
 
@@ -1114,14 +1202,33 @@ class AutoProxyTask(AutoProxyWorker):
                     base=self.config_base,
                 )
         self._write_one_dragon_config()
-
-        # 路径 B：执行层（战斗段 + 自定义项）在**一次** BGI 进程里按左栏队列顺序跑完，
-        # 组名由 _write_one_dragon_config 切段时确定。失败不再中止任务：日常 4 项（领奖类）
+        # 路径 B：执行层按左栏队列顺序分批运行；相邻同作用域段合并，内置战斗段因
+        # 共享 AutoFight 默认的注入边界与自定义段分开进程。失败不再中止任务：日常 4 项（领奖类）
         # 与执行层无依赖，仍由随后的一条龙承接，避免执行层异常连坐吞掉日常收益
         # （2026-09-08 用户决策：记录警告但继续）。
+        # 共享 AutoFight 默认值会改全局 config.json，只在「实际运行内置战斗」的阶段
+        # 临时注入并在进入后续自定义阶段前撤回；纯自定义阶段不注入。
         exec_ok = True
-        if self.exec_group_names:
-            exec_ok = await self._run_execution_layer()
+        exec_batches = self._execution_batches()
+        if exec_batches:
+            for batch_groups, scope in exec_batches:
+                receipt = (
+                    self._apply_shared_autofight_defaults()
+                    if scope == "builtin"
+                    else {}
+                )
+                try:
+                    batch_ok = await self._run_execution_layer(batch_groups)
+                finally:
+                    self._restore_shared_autofight_stage(receipt)
+                if not batch_ok:
+                    batch_failure = self.cur_user_log.status
+                    if exec_ok:
+                        self.execution_failure_summary = batch_failure
+                    exec_ok = False
+                    logger.warning(
+                        f"账号 {self.cur_user_item.name} 执行层批次失败：{batch_failure}"
+                    )
             point(
                 self,
                 "special",
@@ -1129,7 +1236,6 @@ class AutoProxyTask(AutoProxyWorker):
                 key="execution_groups",
             )
             if not exec_ok:
-                self.execution_failure_summary = self.cur_user_log.status
                 await self.script_info.set_log(
                     f"{self.execution_failure_summary}\n执行层失败，继续执行一条龙日常"
                 )
@@ -1171,6 +1277,18 @@ class AutoProxyTask(AutoProxyWorker):
             )
             await self._push_dispatch_log(f"无法启动 BetterGI：{_BGI_UNKILLABLE_HINT}")
             return
+
+        # 原生来源的全局共享默认不接管；MAS 来源的原生阶段若仅运行内置战斗组，则在
+        # 进入一条龙前注入（结束由 _restore_one_dragon_config 精确还原）。原生阶段
+        # 同时带着自定义配置组时无法把全局改写隔离到单个任务，保守跳过并留痕。
+        if self._native_runs_builtin_combat:
+            if self._native_runs_custom_groups:
+                logger.warning(
+                    "共享 AutoFight 默认值未应用于原生一条龙阶段：本次同时运行内置战斗组"
+                    "与自定义配置组，避免全局覆盖影响继承原生设置的自定义路线"
+                )
+            else:
+                self._apply_shared_autofight_defaults()
 
         run_limit = int(self.script_config.Run.RunTimesLimit)
         for i in range(run_limit):
@@ -1523,13 +1641,13 @@ class AutoProxyTask(AutoProxyWorker):
 
         return False
 
-    async def _run_execution_layer(self) -> bool:
-        """路径 B：用**一次** ``--startGroups <段名...>`` 按队列顺序跑完执行层，返回是否成功。
+    async def _run_execution_layer(self, group_names: list[str] | None = None) -> bool:
+        """路径 B：用 ``--startGroups <段名...>`` 运行一个作用域批次，返回是否成功。
 
         各「段」由 ``one_dragon_bridge.build_execution_segments`` 按左栏队列顺序切分，并在
-        ``_write_one_dragon_config`` 里物化（战斗 4 项整体一段；js/pathing/keymouse 相邻合并；
-        scriptgroup 独立成段），全部在**同一个 BGI 进程**里顺序执行——既省掉一次冷启动，
-        也让执行顺序真正听队列。
+        ``_write_one_dragon_config`` 里物化。纯内置/纯自定义（或相邻同作用域）段共用一次
+        BGI 进程；混排时由 ``run_account`` 按作用域分批，只为内置战斗阶段临时注入共享
+        AutoFight 默认，随后在自定义批次启动前还原，确保执行顺序不变且全局覆盖不串用。
 
         成功 = **所有段**都打印「配置组 "<名>" 执行结束」；失败 = 执行配置组任务时失败 /
         任务启动失败 / [FTL] / MAS_PLAN_FAIL；进程提前退出亦判失败。
@@ -1539,7 +1657,9 @@ class AutoProxyTask(AutoProxyWorker):
         - ``MAS_STEP_MISSING_CONFIG``（右栏必填项未填）：判负并提示具体原因——该步根本没
           进 BGI，若仍判成功，用户会看到「一条龙直接完成」而任务实际没跑。
         """
-        group_names = list(self.exec_group_names)
+        group_names = list(
+            self.exec_group_names if group_names is None else group_names
+        )
         if not group_names:
             # 没有需要接管的段 = 本次没有执行层任务要跑，不建记录
             return True
@@ -1744,7 +1864,9 @@ class AutoProxyTask(AutoProxyWorker):
             else f"{failure_reason}{failure_detail}"
         )
         # 执行层整体失败后仍可能继续原生一条龙，已失败的步骤也必须进入最终汇总。
-        self.partial_failed_steps = failed_steps
+        self.partial_failed_steps = (
+            getattr(self, "partial_failed_steps", 0) + failed_steps
+        )
         if result["success"] and failed_steps:
             # 有步骤失败并已跳过：按 2026-09-09 决策不判负（不重试、计入成功），但状态不能再
             # 报「成功」——否则出现「任务没跑完却显示成功」（2026-09-15 实机：地脉花未打）。
@@ -2299,7 +2421,18 @@ class AutoProxyTask(AutoProxyWorker):
                     step["index"] = index
             return steps
 
-        exec_steps = _phase_steps(parse_execution_layer_report, phase="执行层")
+        # 混排队列会按作用域拆成多个执行层批次（各自一条日志记录）；同属执行层这一相，
+        # 按实际执行顺序合并全部批次，不能只取最后一批导致前面的自定义/内置步骤从分步表消失。
+        exec_runs = [item for item in runs if item.phase == "执行层"]
+        if len(exec_runs) <= 1:
+            exec_steps = _phase_steps(parse_execution_layer_report, phase="执行层")
+        else:
+            combined_exec: list[dict] = []
+            for item in exec_runs:
+                combined_exec.extend(
+                    parse_execution_layer_report("".join(item.content)) or []
+                )
+            exec_steps = combined_exec or None
         native_steps = _phase_steps(_native_steps, phase="一条龙")
         one_dragon_report = _merge_one_dragon_reports(exec_steps, native_steps)
         self.warning_steps = sum(

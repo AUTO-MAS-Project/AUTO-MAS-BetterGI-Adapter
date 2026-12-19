@@ -82,7 +82,7 @@ def _task_entry(
 
 
 def _task_group(script_config: RuntimeBetterGIConfig, user_id: str):
-    """任务字段配置组（``Shared`` 或 ``OneDragon``，两侧共享同名 11 字段）。"""
+    """任务字段配置组（``Shared`` 或 ``OneDragon``，两侧共享同名任务字段）。"""
 
     from bettergi_adapter.tools import config_source
 
@@ -465,6 +465,83 @@ async def save_one_dragon_settings(
             native_leftover,
             owner=owner,
         )
+
+
+def read_autofight_defaults(script_id: str, user_id: str) -> dict:
+    """读取四个内置战斗专项共享的 AutoFight 高级默认值（owner 字段视图）。"""
+
+    from bettergi_adapter.tools import autofight
+
+    script_config = _bettergi_script_config(script_id)
+    _bettergi_user_id(script_config, user_id)
+    # shared → script.Shared；independent → user.OneDragon。
+    fields = _task_group(script_config, user_id)
+    raw = fields.AutoFightDefaults if hasattr(fields, "AutoFightDefaults") else "{}"
+    return autofight.normalize_shared_defaults(raw, strict=False)
+
+
+async def save_autofight_defaults(script_id: str, user_id: str, settings: dict) -> dict:
+    """校验并保存共享 AutoFight 高级默认值；不直接写 BGI 原生配置。"""
+
+    from bettergi_adapter.tools import autofight
+
+    script_config = _bettergi_script_config(script_id)
+    _bettergi_user_id(script_config, user_id)
+    normalized = autofight.normalize_shared_defaults(settings, strict=True)
+    await _commit_task_fields(
+        script_config,
+        user_id,
+        AutoFightDefaults=autofight.dump_shared_defaults(normalized),
+    )
+    return normalized
+
+
+def read_script_group_autofight(
+    script_id: str, user_id: str, *, name: str, source_name: str | None = None
+) -> dict:
+    """读取自定义 ScriptGroup 的组级 AutoFight 高级字段。"""
+
+    from bettergi_adapter.tools import autofight
+
+    script_config = _bettergi_script_config(script_id)
+    _bettergi_user_id(script_config, user_id)
+    root = _bettergi_root(script_config)
+    return autofight.read_group_autofight(
+        root,
+        script_id,
+        user_id,
+        name,
+        owner=_config_owner(script_config, user_id),
+        source_name=source_name or None,
+    )
+
+
+def save_script_group_autofight(
+    script_id: str,
+    user_id: str,
+    *,
+    name: str,
+    settings: dict,
+    source_name: str | None = None,
+) -> dict:
+    """把组级 AutoFight 高级字段写回 owner 配置组副本并返回规整结果。"""
+
+    from bettergi_adapter.tools import autofight, one_dragon
+
+    script_config = _bettergi_script_config(script_id)
+    _bettergi_user_id(script_config, user_id)
+    if one_dragon.is_switch_group(name):
+        raise ValueError("切号配置组由 MAS 临时管理")
+    root = _bettergi_root(script_config)
+    return autofight.write_group_autofight(
+        root,
+        script_id,
+        user_id,
+        name,
+        settings,
+        owner=_config_owner(script_config, user_id),
+        source_name=source_name or None,
+    )
 
 
 def read_boss_claim_count(

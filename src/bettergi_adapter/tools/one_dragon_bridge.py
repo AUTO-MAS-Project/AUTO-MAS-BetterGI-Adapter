@@ -158,12 +158,10 @@ def build_execution_segments(
     切分规则（对应「路线 C：保真 + 完整顺序」）：
     - **战斗 4 项**：由 MASOneDragon 一个 JS 项目整体承载（内部按 Plan 顺序编排），
       插在队列中「第一个被接管的战斗项」的位置；队列里其余战斗项一并归入该段。
-    - **js / pathing / keymouse 类自定义项**：并入相邻的「合成段」。它们的组级
-      ``config`` 由 MAS 合成、没有用户语义，合并无损失；相邻多个连续项合并成一段，
-      从而减少 ``RunMulti``/``TaskRunner`` 边界与随之而来的月卡检测等固定开销。
-    - **scriptgroup 类自定义项**：它是用户自己的完整配置组（自带组级 ``pathingConfig``：
-      队伍/自动拾取/防卡死等，而 BGI 的 Pathing/Shell 项目只读**组级**配置，项目上
-      无处可放），因此**独立成段**，不与其邻居合并，保证其配置原样生效。
+    - **js / pathing / keymouse / scriptgroup 类自定义项**：各自携带完整组级 ``config``
+      独立成段。原生 Pathing/Shell 项目和默认 AutoFight 的 JS 上下文都读取**组级**
+      ``pathingConfig``，项目本身无处可放；这些组级设置（尤其用户在「战斗策略高级」
+      编辑的 AutoFight）必须原样生效，不能为合并优化丢弃或替换成固定模板。
 
     Returns:
         ``[{"config": <组级config|None>, "projects": [项目...]}, ...]``；
@@ -181,10 +179,12 @@ def build_execution_segments(
 
     def _append_synthetic(projects: list[Any]) -> None:
         """把项目并入末尾的合成段；末尾不是合成段则新开一段。"""
-        if segments and segments[-1]["config"] is None:
+        if segments and segments[-1].get("scope") == "builtin":
             segments[-1]["projects"].extend(projects)
         else:
-            segments.append({"config": None, "projects": list(projects)})
+            segments.append(
+                {"config": None, "projects": list(projects), "scope": "builtin"}
+            )
 
     for entry in queue or []:
         if not isinstance(entry, dict):
@@ -215,10 +215,15 @@ def build_execution_segments(
         projects = group.get("projects") if isinstance(group, dict) else None
         if not isinstance(projects, list) or not projects:
             continue
-        if kind == "scriptgroup":
-            segments.append({"config": group.get("config"), "projects": projects})
-        else:
-            _append_synthetic(projects)
+        # 所有自定义项都保留自己的 group.config：Pathing 与走默认 AutoFight 的 JS
+        # 依赖组级 pathingConfig（含 autoFightConfig）；录制项保留配置也无害。
+        segments.append(
+            {
+                "config": group.get("config"),
+                "projects": projects,
+                "scope": "custom",
+            }
+        )
 
     # 兜底：队列里没有战斗项（如空队列 / 战斗项全被禁用）但仍有 Plan 时，
     # 仍要跑战斗段——与旧行为（战斗先跑）一致，插到最前面。
@@ -232,6 +237,7 @@ def build_execution_segments(
                         plan_steps, default_strategy_path=default_strategy_path
                     )
                 ],
+                "scope": "builtin",
             },
         )
     return segments

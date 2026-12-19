@@ -87,6 +87,7 @@ _OVERLAY_KEY_GROUPS = {
         "Queue",
         "Plan",
         "UseExecutionLayer",
+        "AutoFightDefaults",
     ),
     "Switch": ("Resource",),
 }
@@ -111,6 +112,7 @@ _OVERLAY_BGI_ORDER = (
     "Queue",
     "Plan",
     "UseExecutionLayer",
+    "AutoFightDefaults",
     "Resource",
 )
 # 预览分区二：MAS 独有字段（BetterGI GUI 无对应概念）
@@ -128,6 +130,7 @@ _OVERLAY_FIELD_LABELS = {
     "Queue": "一条龙队列",
     "Plan": "一条龙执行计划",
     "UseExecutionLayer": "直连执行层",
+    "AutoFightDefaults": "共享战斗默认值",
     "Resource": "游戏服务器",
 }
 """侧车字段中文标签（对齐 BetterGI 编辑页词表）"""

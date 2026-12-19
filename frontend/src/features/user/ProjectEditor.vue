@@ -17,6 +17,7 @@ import { pathingDisplayName, type Entry } from '../../shared/queue'
 import type { Catalogs, PathingTreeNode } from './useCatalogs'
 import SettingInput from './SettingInput.vue'
 import AddGroupModal from './AddGroupModal.vue'
+import GroupAutoFightAdvanced from './GroupAutoFightAdvanced.vue'
 import { usePopupContainer } from '../../shared/popup'
 
 const pluginPopupContainer = usePopupContainer()
@@ -66,6 +67,7 @@ const t = props.t
 const disabled = computed(() => props.disabled)
 
 const group = ref<GroupJson>()
+const editorTab = ref<'projects' | 'autofight'>('projects')
 const loadError = ref('')
 const loading = ref(false)
 const kind = ref('js')
@@ -403,6 +405,8 @@ defineExpose({
 
 <template>
   <div class="bgi-project-shell">
+    <a-tabs v-model:activeKey="editorTab" class="bettergi-settings-tabs">
+      <a-tab-pane key="projects" :tab="t('bettergiGroupProjectsTab')">
     <div v-if="editable" class="bgi-project-toolbar">
       <a-space size="small">
         <a-button size="small" :disabled="standalone || !ready" @click="addOpen = true">
@@ -522,6 +526,19 @@ defineExpose({
         {{ t('bettergiProjectListTip') }}
       </p>
     </a-spin>
+      </a-tab-pane>
+      <a-tab-pane key="autofight" :tab="t('bettergiAutoFightAdvancedTab')">
+        <GroupAutoFightAdvanced
+          :key="props.name"
+          :editor="editor"
+          :t="t"
+          :name="props.name"
+          :source-name="props.row.name"
+          :disabled="disabled"
+          @saved="load"
+        />
+      </a-tab-pane>
+    </a-tabs>
 
     <a-modal
       :get-container="pluginPopupContainer"

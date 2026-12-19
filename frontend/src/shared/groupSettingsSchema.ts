@@ -18,8 +18,8 @@ export type DragonSettingField = {
   help?: string
   /** bool 反向显示/写回（true=界面勾选时存 false；用于「原粹树脂耗尽模式」等反义开关） */
   invert?: boolean
-  /** 数据来源：默认一条龙 per-user JSON；globalDomain/globalStygian 走 BGI 全局 config.json 段 */
-  source?: 'dragon' | 'globalDomain' | 'globalStygian'
+  /** 数据来源：默认一条龙 per-user JSON；globalDomain/globalStygian 走 BGI 全局 config.json 段；autoFight 为四个战斗专项共享的适配层默认值 */
+  source?: 'dragon' | 'globalDomain' | 'globalStygian' | 'autoFight'
   /** 供模板 v-for key 去重：同一数据 key 可派生出多个界面字段（如互斥双开关） */
   id?: string
   /** 受控字段：仅当 masterKey 对应值 === masterValue 时可编辑（masterInvert=true 则取反判断） */
@@ -278,19 +278,7 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
       ],
     },
   ],
-  自动地脉花: [
-    {
-      title: '刷取设置',
-      fields: [
-        {
-          key: 'LeyLineTimeout',
-          label: '战斗超时(秒)',
-          type: 'number',
-          min: 0,
-          help: '单次执行最长等待时间（秒）；0 表示不限制（使用 BetterGI 默认）。',
-        },
-      ],
-    },
+自动地脉花: [
     {
       title: '次数与树脂',
       fields: [
@@ -665,9 +653,9 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
       ],
     },
   ],
-  自动首领讨伐: [
+自动首领讨伐: [
     {
-      title: '刷取设置',
+      title: '每日讨伐',
       fields: [
         {
           key: 'AutoBossName',
@@ -688,30 +676,10 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           help: '仅用于首领讨伐，不覆盖其他策略设置。',
         },
         {
-          key: 'AutoBossReviveRetryCount',
-          label: '角色死亡后重试次数',
-          type: 'number',
-          min: 0,
-          help: '战斗中存在角色死亡时，复活后重新讨伐当前首领。',
-        },
-        {
-          key: 'AutoBossReturnToStatueAfterEachRound',
-          label: '每轮讨伐后返回七天神像',
-          type: 'bool',
-          help: '开启后每次领奖后先回血，再重新前往首领。',
-        },
-        {
           key: 'AutoBossRewardRecognitionEnabled',
           label: '启用奖励识别',
           type: 'bool',
           help: '每轮领取后识别奖励名称与数量，任务结束打印汇总。',
-        },
-        {
-          key: 'AutoBossTimeout',
-          label: '战斗超时（秒）',
-          type: 'number',
-          min: 1,
-          help: '单轮战斗超时秒数，超时后按失败处理（默认 240）。',
         },
       ],
     },

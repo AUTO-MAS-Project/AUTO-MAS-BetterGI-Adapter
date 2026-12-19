@@ -410,7 +410,7 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
     assert stats == {
         "source": "independent",
         "target": "shared",
-        "fields": 11,
+        "fields": 12,  # 任务字段新增适配层 AutoFightDefaults，随 owner 一起复制
         "files": 1,
     }
     assert script.Shared.Plan == '{"steps":[9]}'
@@ -503,6 +503,53 @@ async def test_copy_archives_account_side_when_shared_is_source(monkeypatch, tmp
     assert (backup_dir / "ScriptGroup" / "old.json").is_file()
     assert (backup_dir / "_mas_base").read_text(encoding="utf-8") == "independent"
     assert user.OneDragon.Plan == '{"steps":[7]}'
+
+
+async def test_copy_backup_restores_overwritten_autofight_defaults(
+    monkeypatch, tmp_path
+):
+    """共享 → 独立覆盖账号时，旧的高级战斗默认值必须可随备份一并恢复。"""
+
+    script, user = await _script_with_user(monkeypatch, tmp_path)
+    sid, uid = str(script.uid), str(user.uid)
+    account_defaults = {"enabled": True, "lockLostWaitTime": 1.25}
+    shared_defaults = {"enabled": True, "lockLostWaitTime": 0.4}
+    await user.update(
+        BetterGIUserConfig.model_validate(
+            {
+                "OneDragon": {
+                    "AutoFightDefaults": json.dumps(account_defaults),
+                    "Plan": '{"steps":[4]}',
+                }
+            }
+        ),
+        check_visibility=False,
+    )
+    await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
+    script.Shared.AutoFightDefaults = json.dumps(shared_defaults)
+    script.Shared.Plan = '{"steps":[7]}'
+    await script.commit()
+
+    await api_service.copy_task_config(sid, uid)
+
+    assert json.loads(user.OneDragon.AutoFightDefaults) == shared_defaults
+    times = backup_archive.list_mas_backups(sid, uid)
+    assert times
+    backup_dir = backup_archive.get_mas_backup_dir(sid, uid, times[0])
+    overlay = backup_archive.read_overlay_sidecar(backup_dir)
+    assert json.loads(overlay["AutoFightDefaults"]) == account_defaults
+    assert (backup_dir / "_mas_base").read_text(encoding="utf-8") == "independent"
+    preview = backup_archive.build_mas_preview(backup_dir, overlay)
+    assert any(
+        row["key"] == "共享战斗默认值"
+        for section in preview["sections"]
+        for row in section["rows"]
+    )
+
+    await Config.restore_config_backup(sid, uid, times[0], "mas")
+
+    assert json.loads(user.OneDragon.AutoFightDefaults) == account_defaults
+    assert user.OneDragon.Plan == '{"steps":[4]}'
 
 
 async def test_copy_aborts_when_target_backup_fails(monkeypatch, tmp_path):
