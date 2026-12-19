@@ -21,6 +21,7 @@ def execution_session_check(config, context):
 
 
 class Plugin(ScriptAdapterPlugin):
+    wants = ("obs.save_replay",)
     script_type_key = "BetterGI"
     api_router = router
     decl = ScriptTypeDecl(

@@ -529,5 +529,7 @@
   "plugins.bettergi_adapter.panel.editor.星期四": "Donnerstag",
   "plugins.bettergi_adapter.panel.editor.星期五": "Freitag",
   "plugins.bettergi_adapter.panel.editor.星期六": "Samstag",
-  "plugins.bettergi_adapter.panel.editor.星期日": "Sonntag"
+  "plugins.bettergi_adapter.panel.editor.星期日": "Sonntag",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.label": "OBS-Wiederholung bei Fehlern",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.tip": "Speichert für diese Konfiguration nur beim endgültigen Fehlschlag eines Kontos ein Replay. Zuerst das OBS-Plugin in der Werkzeugkiste einrichten und aktivieren."
 }
