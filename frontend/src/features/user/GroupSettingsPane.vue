@@ -225,7 +225,10 @@ function weeklyColumns(section: DragonSettingSection) {
   if ((section.weeklyRows ?? []).some(row => row.runKey)) {
     columns.push({ key: 'run', title: t('bettergiColRun'), width: 84 })
   }
-  return columns
+  return columns.map(column => ({
+    ...column,
+    customCell: () => ({ 'data-weekly-column': column.key, 'data-weekly-label': column.title }),
+  }))
 }
 
 /** 清空周表：队伍 / 策略 / 秘境 / 奖励归位（不动每日或每周的启用开关）。 */
@@ -476,7 +479,7 @@ async function refresh() {
       <a-tabs v-else v-model:activeKey="activeTab" class="bettergi-settings-tabs">
         <a-tab-pane v-for="section in sections" :key="section.title" :tab="t(section.title)">
           <!-- 每周秘境 / 每日秘境：周表（默认 + 周一~周日），列对齐的表格 -->
-          <div v-if="section.kind === 'weekly-table'" class="bettergi-weekly-wrap">
+          <div v-if="section.kind === 'weekly-table'" class="bettergi-weekly-wrap bettergi-weekly-domain-wrap">
             <div class="bettergi-weekly-top">
               <a-switch
                 :checked="sectionEnabled(section)"
@@ -501,7 +504,7 @@ async function refresh() {
             </div>
 
             <a-table
-              class="bettergi-weekly-table"
+              class="bettergi-weekly-table bettergi-weekly-responsive"
               size="small"
               :columns="weeklyColumns(section)"
               :data-source="section.weeklyRows ?? []"
@@ -954,6 +957,44 @@ async function refresh() {
 :where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-input),
 :where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-input-number) {
   width: 100%;
+}
+
+/* Keep wide tables aligned, but stack each day's existing controls in narrow host panels. */
+.bettergi-weekly-domain-wrap {
+  container-type: inline-size;
+}
+
+@container (max-width: 759px) {
+  .bettergi-weekly-responsive :deep(table) {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .bettergi-weekly-responsive :deep(colgroup),
+  .bettergi-weekly-responsive :deep(thead),
+  .bettergi-weekly-responsive :deep(.ant-table-measure-row) {
+    display: none;
+  }
+
+  .bettergi-weekly-responsive :deep(tbody) {
+    display: block;
+  }
+
+  .bettergi-weekly-responsive :deep(.ant-table-row) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 256px), 1fr));
+  }
+
+  .bettergi-weekly-responsive :deep([data-weekly-column='label']) {
+    grid-column: 1 / -1;
+  }
+
+  .bettergi-weekly-responsive :deep([data-weekly-column]:not([data-weekly-column='label'])::before) {
+    display: block;
+    content: attr(data-weekly-label);
+    margin-bottom: 4px;
+  }
 }
 
 .bettergi-weekly-clear {
