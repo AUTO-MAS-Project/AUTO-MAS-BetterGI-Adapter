@@ -791,10 +791,13 @@ def test_shared_defaults_receipt_restores_before_custom_batch(tmp_path):
 
 def test_shareable_model_contains_hidden_defaults_field(tmp_path):
     from bettergi_adapter.config import BetterGIUserConfig
+    from bettergi_adapter.tools import config_source
 
     fields = BetterGIUserConfig.model_fields["OneDragon"].annotation.model_fields
     assert "AutoFightDefaults" in fields
     assert fields["AutoFightDefaults"].default_factory() == "{}"
+    assert fields["DefaultAdvancedStrategy"].default_factory() == "默认高级策略"
+    assert "DefaultAdvancedStrategy" in config_source.SHARED_TASK_FIELDS
 
 
 def test_plugin_styles_not_double_scoped():

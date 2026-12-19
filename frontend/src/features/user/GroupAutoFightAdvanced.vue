@@ -244,16 +244,7 @@ onBeforeUnmount(() => {
               v-for="field in block.fields"
               :key="field.key"
             >
-              <SettingsPicker
-                v-if="field.key === 'strategyName'"
-                :editor="editor"
-                :field="field"
-                :value="strategyLabel"
-                :disabled="disabled"
-                @pick="openStrategyPicker"
-                @clear="update('strategyName', '')"
-              />
-              <template v-else-if="field.key === 'actionSchedulerByCd'">
+              <template v-if="field.key === 'strategyName'">
                 <SettingsPicker
                   :editor="editor"
                   :field="teamField"
@@ -262,13 +253,13 @@ onBeforeUnmount(() => {
                   @pick="openTeamPicker"
                   @clear="update('teamMode', 'inherit')"
                 />
-                <SettingInput
+                <SettingsPicker
                   :editor="editor"
                   :field="field"
-                  :value="data[field.key]"
-                  :options="field.options"
+                  :value="strategyLabel"
                   :disabled="disabled"
-                  @change="update(field.key, $event)"
+                  @pick="openStrategyPicker"
+                  @clear="update('strategyName', '')"
                 />
               </template>
               <SettingInput

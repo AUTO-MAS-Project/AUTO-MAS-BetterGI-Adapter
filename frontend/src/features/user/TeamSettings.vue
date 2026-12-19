@@ -8,13 +8,20 @@ import {
   EditOutlined,
   FolderOpenOutlined,
   HolderOutlined,
+  LockOutlined,
   PlusOutlined,
 } from '@ant-design/icons-vue'
-import { NoData, SectionCard, SwitchTile } from '@auto-mas/ui'
+import { SectionCard, SwitchTile } from '@auto-mas/ui'
 import type { UserActions } from './userActions'
 import type { Boss, Domain, Option } from '../../shared/api'
 import { type Value } from '../../shared/operations'
 import { saveTaskFields } from '../../shared/taskFields'
+import {
+  defaultTeamAdvanced,
+  defaultTeamFieldPatch,
+  defaultTeamName,
+  defaultTeamStrategy,
+} from '../../shared/teamDefaults'
 import { teamSceneTone, type TeamSceneTone } from '../../shared/teamScenes'
 import {
   type DragonSettingField,
@@ -66,6 +73,16 @@ const disabled = computed(() => props.disabled)
 
 const oneDragon = computed(() => config.value.OneDragon ?? {})
 const rows = computed(() => parseList<Team>(oneDragon.value.Teams))
+/** 默认项是虚拟固定行：不落入 Teams 数组，因此拖拽/删除索引永远只针对自定义行。 */
+const DEFAULT_ROW = -1
+const generalTeamName = computed(() => defaultTeamName(oneDragon.value.PartyName))
+/** 与顶部通用策略同口径：原生空值回显候选首项「根据队伍自动选择」。 */
+const generalStrategyValue = computed(() =>
+  defaultTeamStrategy(oneDragon.value.AutoBossStrategyName, props.strategies)
+)
+const defaultAdvancedStrategy = computed(() =>
+  defaultTeamAdvanced(oneDragon.value.DefaultAdvancedStrategy)
+)
 const draft = ref<Team>()
 const index = ref<number>()
 const modalOpen = ref(false)
@@ -117,9 +134,12 @@ function strategyLabel(value?: string): string {
 
 /** 表格行和编辑弹窗共用同一个策略挑选弹窗，仅写入目标不同。 */
 const strategyPickerOpen = ref(false)
-const strategyTarget = ref<{ kind: 'draft' } | { kind: 'row'; index: number } | null>(null)
+const strategyTarget = ref<
+  { kind: 'default' } | { kind: 'draft' } | { kind: 'row'; index: number } | null
+>(null)
 const pickedStrategyCurrent = computed(() => {
   const target = strategyTarget.value
+  if (target?.kind === 'default') return generalStrategyValue.value
   if (target?.kind === 'draft') return draft.value?.strategy ?? ''
   if (target?.kind === 'row') return rows.value[target.index]?.strategy ?? ''
   return ''
@@ -135,6 +155,11 @@ const pickedStrategyOptions = computed<Option[]>(() => {
 
 function openDraftStrategyPicker() {
   strategyTarget.value = { kind: 'draft' }
+  strategyPickerOpen.value = true
+}
+
+function openDefaultStrategyPicker() {
+  strategyTarget.value = { kind: 'default' }
   strategyPickerOpen.value = true
 }
 
@@ -161,6 +186,11 @@ function selectTeamStrategy(value: string) {
     if (draft.value) draft.value.strategy = value
   } else if (target?.kind === 'row') {
     setRowStrategy(target.index, value)
+  } else if (target?.kind === 'default') {
+    // 默认行没有独立存储：直接写顶部通用战斗策略，两边由同一字段实时回显。
+    if (String(oneDragon.value.AutoBossStrategyName ?? '') !== value) {
+      update(defaultTeamFieldPatch('strategy', value))
+    }
   }
 }
 
@@ -202,6 +232,15 @@ function commitInlineEdit() {
   const edit = inlineEdit.value
   if (!edit) return
   inlineEdit.value = null
+  if (edit.index === DEFAULT_ROW) {
+    if (edit.field !== 'name') return
+    const value = edit.value.trim()
+    if (value === generalTeamName.value) return
+    inlineError.value = ''
+    // 默认行名称直绑顶部通用战斗队伍；允许为空（与顶部字段一致），不做自定义行的必填/重名校验。
+    update(defaultTeamFieldPatch('name', value))
+    return
+  }
   const row = rows.value[edit.index]
   if (!row) return
   const value = edit.field === 'name' ? edit.value.trim() : edit.value
@@ -222,10 +261,12 @@ function commitInlineEdit() {
   )
 }
 
-function advancedValue(at: number, row: Team): string {
-  return Object.prototype.hasOwnProperty.call(advancedDrafts.value, at)
-    ? advancedDrafts.value[at]
-    : String(row.advancedStrategy ?? '')
+function advancedValue(at: number, row?: Team): string {
+  if (Object.prototype.hasOwnProperty.call(advancedDrafts.value, at)) {
+    return advancedDrafts.value[at]
+  }
+  if (at === DEFAULT_ROW) return defaultAdvancedStrategy.value
+  return String(row?.advancedStrategy ?? '')
 }
 
 function setAdvancedDraft(at: number, value: string) {
@@ -236,6 +277,16 @@ function setAdvancedDraft(at: number, value: string) {
 function commitAdvanced(at: number) {
   if (!Object.prototype.hasOwnProperty.call(advancedDrafts.value, at)) return
   const value = advancedDrafts.value[at]
+  if (at === DEFAULT_ROW) {
+    if (value === defaultAdvancedStrategy.value) {
+      const next = { ...advancedDrafts.value }
+      delete next[at]
+      advancedDrafts.value = next
+      return
+    }
+    update(defaultTeamFieldPatch('advancedStrategy', value))
+    return
+  }
   const row = rows.value[at]
   if (!row) return
   if (value === String(row.advancedStrategy ?? '')) {
@@ -412,8 +463,7 @@ const bossesInRegion = (region?: string): Option[] =>
           </a-button>
         </div>
 
-        <NoData v-if="!rows.length" :description="t('bettergiTeamEmpty')" />
-        <div v-else class="bgi-team-table" role="table">
+        <div class="bgi-team-table" role="table">
           <div class="bgi-team-table-header" role="row">
             <span role="columnheader" />
             <span role="columnheader">{{ t('bettergiTeamEnabledColumn') }}</span>
@@ -423,6 +473,82 @@ const bossesInRegion = (region?: string): Option[] =>
             <span role="columnheader">{{ t('bettergiTeamNoteColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamSceneColumn') }}</span>
             <span role="columnheader">{{ t('bettergiTeamActionsColumn') }}</span>
+          </div>
+          <!-- 通用队伍固定首行：不存 Teams，不参与拖拽/删除；名称、策略、高级策略直绑 OneDragon。 -->
+          <div class="bgi-team-row bgi-team-row--default" role="row">
+            <span class="bgi-team-drag bgi-team-drag--empty" role="cell" aria-hidden="true" />
+            <span class="bgi-team-enabled" role="cell">
+              <a-tooltip :title="t('bettergiTeamDefaultEnabledTip')">
+                <a-checkbox :checked="true" disabled />
+              </a-tooltip>
+            </span>
+            <a-input
+              v-if="editingInline(DEFAULT_ROW, 'name')"
+              ref="inlineInput"
+              size="small"
+              class="bgi-team-inline-input"
+              :value="inlineEdit?.value"
+              :disabled="disabled"
+              @update:value="setInlineValue"
+              @blur="commitInlineEdit"
+              @press-enter="commitInlineEdit"
+              @keydown.esc.stop.prevent="cancelInlineEdit"
+            />
+            <button
+              v-else
+              type="button"
+              class="bgi-team-title"
+              role="cell"
+              :disabled="disabled"
+              :title="t('bettergiBattleParty')"
+              @click="startInlineEdit(DEFAULT_ROW, 'name', generalTeamName)"
+            >
+              <span v-if="generalTeamName">{{ generalTeamName }}</span>
+              <span v-else class="bgi-team-muted">—</span>
+            </button>
+            <div class="bgi-team-strategy" role="cell">
+              <button
+                type="button"
+                class="bgi-team-strategy-button"
+                :disabled="disabled"
+                :title="strategyLabel(generalStrategyValue)"
+                @click="openDefaultStrategyPicker"
+              >
+                <span class="bgi-team-strategy-label">
+                  {{ strategyLabel(generalStrategyValue) }}
+                </span>
+                <DownOutlined class="bgi-team-strategy-arrow" />
+              </button>
+            </div>
+            <div class="bgi-team-advanced" role="cell">
+              <a-input
+                size="small"
+                class="bgi-team-advanced-input"
+                :value="advancedValue(DEFAULT_ROW)"
+                :placeholder="t('bettergiTeamDefaultAdvancedStrategy')"
+                :disabled="disabled || modalOpen"
+                @update:value="(value: string) => setAdvancedDraft(DEFAULT_ROW, value)"
+                @blur="commitAdvanced(DEFAULT_ROW)"
+                @press-enter="commitAdvanced(DEFAULT_ROW)"
+              />
+            </div>
+            <div class="bgi-team-note" role="cell">
+              <span class="bgi-team-muted">—</span>
+            </div>
+            <span class="bgi-team-scenes" role="cell">
+              <a-tag
+                size="small"
+                class="bgi-team-scene-tag bgi-team-scene-tag--neutral bgi-team-default-scene"
+                :title="t('bettergiTeamGeneralHint')"
+              >
+                {{ t('bettergiTeamDefaultScene') }}
+              </a-tag>
+            </span>
+            <span class="bgi-team-actions" role="cell">
+              <a-tooltip :title="t('bettergiTeamDefaultProtectedTip')">
+                <LockOutlined class="bgi-team-default-lock" />
+              </a-tooltip>
+            </span>
           </div>
           <draggable
             :model-value="rows"
@@ -787,6 +913,11 @@ const bossesInRegion = (region?: string): Option[] =>
   background: var(--ant-color-primary-bg, rgba(22, 119, 255, 0.08));
 }
 
+.bgi-team-row--default {
+  min-width: 1100px;
+  background: var(--ant-color-fill-quaternary, rgba(128, 128, 128, 0.04));
+}
+
 .bgi-team-toolbar {
   display: flex;
   align-items: center;
@@ -801,6 +932,11 @@ const bossesInRegion = (region?: string): Option[] =>
   border-radius: 4px;
   color: var(--ant-color-text-quaternary);
   cursor: grab;
+}
+
+.bgi-team-drag--empty {
+  visibility: hidden;
+  cursor: default;
 }
 
 .bgi-team-scenes {
@@ -934,6 +1070,18 @@ const bossesInRegion = (region?: string): Option[] =>
   display: inline-flex;
   justify-content: flex-end;
   min-width: 0;
+}
+
+.bgi-team-default-lock {
+  color: var(--ant-color-text-tertiary);
+  font-size: 15px;
+}
+
+.bgi-team-default-scene {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bgi-team-muted {

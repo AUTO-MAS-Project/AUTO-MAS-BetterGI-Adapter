@@ -197,6 +197,7 @@ const CONFIG: Record<string, Record<string, unknown>> = {
     IfUseTeams: true,
     PartyName: '主队',
     AutoBossStrategyName: '',
+    DefaultAdvancedStrategy: '默认高级策略',
     DailyRewardPartyName: '好感队',
     UseExecutionLayer: true,
   },
