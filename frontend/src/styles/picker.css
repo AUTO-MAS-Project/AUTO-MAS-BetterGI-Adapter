@@ -8,6 +8,7 @@
   flex-direction: column;
   gap: 2px;
   max-height: 420px;
+  padding: 4px;
   overflow-y: auto;
 }
 
@@ -29,15 +30,34 @@
 }
 
 .bgi-picker-item {
+  display: flex !important;
+  align-items: center;
   justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  height: auto;
+  padding: 8px 12px !important;
+  border-radius: 6px;
+  line-height: 1.5;
   text-align: left;
+  white-space: normal;
+}
+
+.bgi-picker-item:hover:not(:disabled) {
+  background: rgba(128, 128, 128, 0.08) !important;
 }
 
 .bgi-picker-item.active {
   /* 不依赖 --ant-color-primary-bg：宿主没开 cssVar 时该变量不存在，选中态会静默丢失 */
-  background: #1677ff1f;
-  color: #1677ff;
+  background: #1677ff1f !important;
+  color: #1677ff !important;
   font-weight: 600;
+}
+
+.bgi-picker-item-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .bgi-picker-muted {

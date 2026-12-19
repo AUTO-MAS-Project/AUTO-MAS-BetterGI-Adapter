@@ -21,7 +21,7 @@ const STRATEGIES = [
   '钟离-那维莱特-万叶-希诺宁',
   '雷电将军-班尼特-行秋-香菱',
   '胡桃-夜兰-钟离-行秋',
-].map((name, index) => ({ value: index === 0 ? '' : name, label: name }))
+].map(name => ({ value: name, label: name }))
 
 const BUILTIN_GROUPS = [
   '领取邮件',
