@@ -128,6 +128,8 @@ const AUTOFIGHT_DEFAULTS = {
 
 const AUTOFIGHT_GROUP = {
   autoFightEnabled: true,
+  teamMode: 'native',
+  teamName: '',
   strategyName: '根据队伍自动选择',
   fightFinishDetectEnabled: true,
   actionSchedulerByCd: '',
@@ -227,7 +229,12 @@ export function createPanel(): PluginPanelContext {
       revision.value += 1
       if (clean.endsWith('/bettergi/script-group/autofight')) {
         const settings = (payload as { settings?: Record<string, unknown> } | undefined)?.settings
-        if (settings) Object.assign(AUTOFIGHT_GROUP, settings)
+        if (settings) {
+          Object.assign(AUTOFIGHT_GROUP, settings)
+          if (typeof settings.teamMode === 'string' && settings.teamMode !== 'fixed') {
+            AUTOFIGHT_GROUP.teamName = ''
+          }
+        }
         return body(AUTOFIGHT_GROUP) as never as T
       }
       return body({}) as never as T

@@ -261,7 +261,10 @@ def test_custom_group_autofight_merges_into_owner_copy_not_native(tmp_path):
     before = autofight.read_group_autofight(tmp_path, sid, uid, "regular")
     assert before["autoFightEnabled"] is True
     assert before["lockLostWaitTime"] == 0.5
-    assert len(before) == 36  # autoFightEnabled + 35 个有效字段
+    assert len(before) == 38  # autoFightEnabled + 团队视图 + 35 个有效字段
+    # 旧组 enabled=false：原生 partyName 当前不生效，不能误报为已选固定队伍。
+    assert before["teamMode"] == "native"
+    assert before["teamName"] == ""
 
     saved = autofight.write_group_autofight(
         tmp_path,
@@ -324,6 +327,8 @@ def test_custom_group_autofight_merges_into_owner_copy_not_native(tmp_path):
     assert owner["config"]["pathingConfig"]["autoFightEnabled"] is False
     assert owner["config"]["pathingConfig"]["enabled"] is True
     assert owner["config"]["pathingConfig"]["autoFightConfig"]["timeout"] == 180
+    assert "masTeamSelection" not in owner
+    assert owner["config"]["pathingConfig"]["partyName"] == "原生队伍"
 
 
 def test_custom_group_validation_is_atomic(tmp_path):
@@ -457,6 +462,184 @@ def test_pathing_custom_item_keeps_its_own_execution_group_config(tmp_path):
     assert config["autoFightEnabled"] is True
     assert config["autoFightConfig"]["lockLostWaitTime"] == 1.25
     assert config["autoFightConfig"]["guardianAvatar"] == "3"
+
+
+def test_custom_group_independent_team_modes_roundtrip_and_preserve_other_fields(
+    tmp_path,
+):
+    sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+    native = tmp_path / "User" / "ScriptGroup" / "regular.json"
+    original = {
+        "name": "regular",
+        "index": 1,
+        "config": {
+            "pathingConfig": {
+                "enabled": False,
+                "autoFightEnabled": True,
+                "autoFightConfig": {"strategyName": "固定策略"},
+            },
+            "shellConfig": {"timeout": 60},
+        },
+        "projects": [{"name": "route.json", "folderName": "routes", "type": "Pathing"}],
+    }
+    _write_json(native, original)
+    copy_path = tmp_path / "data" / sid / uid / "ScriptGroup" / "regular.json"
+
+    legacy = autofight.read_group_autofight(tmp_path, sid, uid, "regular")
+    assert (legacy["teamMode"], legacy["teamName"]) == ("native", "")
+
+    # 显式选队：只改队伍，不改策略；标准名落原生 partyName，模式在适配层元数据。
+    fixed = autofight.write_group_autofight(
+        tmp_path, sid, uid, "regular", {"teamMode": "fixed", "teamName": " 主队 "}
+    )
+    assert (fixed["teamMode"], fixed["teamName"]) == ("fixed", "主队")
+    owner = _read_json(copy_path)
+    pathing = owner["config"]["pathingConfig"]
+    assert pathing["partyName"] == "主队"
+    assert pathing["enabled"] is True
+    assert pathing["autoFightConfig"]["strategyName"] == "固定策略"
+    assert owner["masTeamSelection"] == {"mode": "fixed"}
+    assert owner["config"]["shellConfig"] == {"timeout": 60}
+    assert _read_json(native) == original
+
+    # 关闭组级自动战斗不丢已选择的队伍；原生 enabled 保持，队伍仍应生效。
+    disabled = autofight.write_group_autofight(
+        tmp_path, sid, uid, "regular", {"autoFightEnabled": False}
+    )
+    assert (disabled["teamMode"], disabled["teamName"]) == ("fixed", "主队")
+    pathing = _read_json(copy_path)["config"]["pathingConfig"]
+    assert pathing["autoFightEnabled"] is False
+    assert pathing["enabled"] is True
+    assert pathing["partyName"] == "主队"
+
+    # 跟随通用 / 不切换 / 回到旧版原生模式：清掉原生固定队伍，模式分别保存。
+    for mode in ("inherit", "keep", "native"):
+        saved = autofight.write_group_autofight(
+            tmp_path, sid, uid, "regular", {"teamMode": mode}
+        )
+        assert (saved["teamMode"], saved["teamName"]) == (mode, "")
+        owner = _read_json(copy_path)
+        assert owner["config"]["pathingConfig"]["partyName"] == ""
+        assert owner["config"]["pathingConfig"]["autoFightConfig"]["strategyName"] == "固定策略"
+        if mode == "native":
+            assert "masTeamSelection" not in owner
+        else:
+            assert owner["masTeamSelection"] == {"mode": mode}
+    assert _read_json(native) == original
+
+
+def test_custom_group_team_validation_is_atomic(tmp_path):
+    sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+    native = tmp_path / "User" / "ScriptGroup" / "regular.json"
+    original = {
+        "name": "regular",
+        "config": {"pathingConfig": {"partyName": "旧队", "enabled": True}},
+        "projects": [],
+    }
+    _write_json(native, original)
+    for bad in (
+        {"teamMode": "rainbow"},
+        {"teamMode": 1, "teamName": "主队"},
+        {"teamMode": "fixed"},
+        {"teamMode": "fixed", "teamName": "   "},
+        {"teamName": 99},
+    ):
+        with pytest.raises(ValueError):
+            autofight.write_group_autofight(tmp_path, sid, uid, "regular", bad)
+        assert _read_json(native) == original
+        assert list((tmp_path / "data").rglob("*.json")) == []
+
+
+def test_custom_group_team_materialization_priority_and_legacy_native():
+    def group(pathing, *, meta=None):
+        value = {"config": {"pathingConfig": pathing}, "projects": []}
+        if meta is not None:
+            value["masTeamSelection"] = meta
+        return value
+
+    fixed = group(
+        {"enabled": False, "partyName": "主队", "autoPickEnabled": False},
+        meta={"mode": "fixed"},
+    )
+    resolved = autofight.materialize_group_team(fixed, "通用队")
+    assert resolved["pathingConfig"]["enabled"] is True
+    assert resolved["pathingConfig"]["partyName"] == "主队"  # L2 指定队伍 > L3 通用
+    assert resolved["pathingConfig"]["autoPickEnabled"] is False  # 其他原生字段不动
+    assert fixed["config"]["pathingConfig"]["enabled"] is False  # owner 原对象未改
+
+    inherit = group(
+        {"enabled": False, "partyName": "旧残留"}, meta={"mode": "inherit"}
+    )
+    resolved = autofight.materialize_group_team(inherit, " 通用队 ")
+    assert resolved["pathingConfig"]["enabled"] is True
+    assert resolved["pathingConfig"]["partyName"] == "通用队"
+    resolved = autofight.materialize_group_team(inherit, "")
+    assert resolved["pathingConfig"]["enabled"] is True
+    assert resolved["pathingConfig"]["partyName"] == ""
+
+    keep = group({"enabled": False, "partyName": "旧残留"}, meta={"mode": "keep"})
+    resolved = autofight.materialize_group_team(keep, "通用队")
+    assert resolved["pathingConfig"]["enabled"] is True
+    assert resolved["pathingConfig"]["partyName"] == ""
+
+    # 旧组无元数据：即使原生已有 partyName，也原样交由 BGI；不能用通用队覆盖或强行启用。
+    legacy = group({"enabled": False, "partyName": "原生队伍", "custom": 1})
+    resolved = autofight.materialize_group_team(legacy, "通用队")
+    assert resolved is legacy["config"]
+    assert resolved["pathingConfig"]["enabled"] is False
+    assert resolved["pathingConfig"]["partyName"] == "原生队伍"
+    assert autofight.group_team_selection(legacy) == {"mode": "native", "teamName": ""}
+
+    # 启用中的旧组原生 partyName 本来就会生效：只读回显为固定队伍，仍不写元数据。
+    enabled_legacy = group({"enabled": True, "partyName": "原生队伍"})
+    assert autofight.materialize_group_team(enabled_legacy, "通用队") is enabled_legacy["config"]
+    assert autofight.group_team_selection(enabled_legacy) == {
+        "mode": "fixed",
+        "teamName": "原生队伍",
+    }
+
+
+def test_execution_segment_materializes_custom_team_with_fixed_priority(tmp_path):
+    sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+    route = tmp_path / "User" / "AutoPathing" / "myroute.json"
+    _write_json(route, {"positions": []})
+    queue = [{"kind": "pathing", "name": "myroute", "step": "myroute", "enabled": True}]
+    kinds = frozenset({"js", "pathing", "scriptgroup", "keymouse"})
+    autofight.write_group_autofight(
+        tmp_path,
+        sid,
+        uid,
+        "myroute",
+        {"teamMode": "fixed", "teamName": "主队", "strategyName": "保持策略"},
+    )
+    built = one_dragon_bridge.build_execution_segments(
+        tmp_path, sid, uid, queue, [], kinds, general_party_name="通用队"
+    )
+    pathing = built[0]["config"]["pathingConfig"]
+    assert (pathing["enabled"], pathing["partyName"]) == (True, "主队")
+    assert pathing["autoFightConfig"]["strategyName"] == "保持策略"
+    owner = _read_json(
+        tmp_path / "data" / sid / uid / "ScriptGroup" / "myroute.json"
+    )
+    assert owner["masTeamSelection"] == {"mode": "fixed"}
+    assert owner["config"]["pathingConfig"]["partyName"] == "主队"
+
+    autofight.write_group_autofight(
+        tmp_path, sid, uid, "myroute", {"teamMode": "inherit"}
+    )
+    built = one_dragon_bridge.build_execution_segments(
+        tmp_path, sid, uid, queue, [], kinds, general_party_name="通用队"
+    )
+    assert built[0]["config"]["pathingConfig"]["partyName"] == "通用队"
+
+    autofight.write_group_autofight(
+        tmp_path, sid, uid, "myroute", {"teamMode": "keep"}
+    )
+    built = one_dragon_bridge.build_execution_segments(
+        tmp_path, sid, uid, queue, [], kinds, general_party_name="通用队"
+    )
+    assert built[0]["config"]["pathingConfig"]["enabled"] is True
+    assert built[0]["config"]["pathingConfig"]["partyName"] == ""
 
 
 def _scope_worker(tmp_path, queue, *, execution_layer, groups=None, plan=None):

@@ -831,6 +831,7 @@ class AutoProxyTask(AutoProxyWorker):
                 plan_steps=self.exec_plan_steps,
                 custom_kinds=CUSTOM_EXEC_KINDS,
                 default_strategy_path=self.default_strategy_path,
+                general_party_name=str(self.od_fields.PartyName or "").strip(),
                 owner=self.config_owner,
             )
             self._exec_runs_builtin_combat = any(
