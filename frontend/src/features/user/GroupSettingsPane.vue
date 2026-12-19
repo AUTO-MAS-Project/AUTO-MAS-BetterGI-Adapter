@@ -157,6 +157,14 @@ function fieldValue(field: DragonSettingField): Value | undefined {
 }
 
 function locked(field: DragonSettingField): boolean {
+  if (field.enabledWhen?.length) {
+    const source = data.value[field.source ?? 'dragon']
+    return !field.enabledWhen.every(condition => {
+      const actual = source?.[condition.key]
+      // 下拉/输入控件写回的数字可能是字符串形态（如偏好 "0"），与后端回显的 int 0 语义相同。
+      return actual === condition.equals || String(actual) === String(condition.equals)
+    })
+  }
   if (!field.masterKey) return false
   const master = data.value[field.source ?? 'dragon']?.[field.masterKey] ?? ''
   return (master === field.masterValue) === !!field.masterInvert
