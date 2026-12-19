@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
+from bettergi_adapter.AutoProxy import AutoProxyTask
 from bettergi_adapter.tools import autofight, one_dragon, one_dragon_bridge
 
 
@@ -114,7 +116,9 @@ def test_shared_defaults_apply_to_native_carriers_and_restore_exactly(tmp_path):
         "finishDetectConfig.rotaryFactor": 6,
         "finishDetectConfig.blockCheckBeforeBattleSeconds": 2.5,
     }
-    assert autofight.apply_shared_defaults(tmp_path, settings) is True
+    assert (
+        autofight.apply_shared_defaults(tmp_path, settings, snapshot=snapshot) is True
+    )
     written = _read_json(config_path)
     fight = written["autoFightConfig"]
     assert fight["enableCombatTargeting"] is True
@@ -146,7 +150,9 @@ def test_shared_defaults_apply_to_native_carriers_and_restore_exactly(tmp_path):
     assert written["unrelated"] == {"keep": True}
 
     # 再写一次幂等。
-    assert autofight.apply_shared_defaults(tmp_path, settings) is False
+    assert (
+        autofight.apply_shared_defaults(tmp_path, settings, snapshot=snapshot) is False
+    )
     one_dragon.restore_global_battle_config(tmp_path, snapshot)
     assert _read_json(config_path) == original
 
@@ -159,10 +165,64 @@ def test_disabled_shared_defaults_write_nothing(tmp_path):
     settings = autofight.normalize_shared_defaults(
         {"enabled": False, "lockLostWaitTime": 0.2, "swimmingEnabled": False}
     )
-    assert autofight.apply_shared_defaults(tmp_path, settings) is False
+    assert (
+        autofight.apply_shared_defaults(tmp_path, settings, snapshot=snapshot) is False
+    )
     assert _read_json(config_path) == original
+
+    # 总开关关闭的整轮运行里，用户在 BetterGI 原生设置改出的新值不属于本次覆盖，
+    # 收尾不能因为快照里原本没有这些键就把它们删掉或写回旧值。
+    changed_native = {
+        "autoFightConfig": {
+            "lockLostWaitTime": 1.75,
+            "enableCombatTargeting": True,
+            "finishDetectConfig": {"rotaryFactor": 5},
+        }
+    }
+    _write_json(config_path, changed_native)
     one_dragon.restore_global_battle_config(tmp_path, snapshot)
-    assert _read_json(config_path) == original
+    assert _read_json(config_path) == changed_native
+
+
+def test_restore_only_captures_shared_fields_actually_injected(tmp_path):
+    config_path = tmp_path / "User" / "config.json"
+    original = {
+        "autoFightConfig": {
+            "lockLostWaitTime": 0.8,
+            "drawRecognitionResults": True,
+            "finishDetectConfig": {"rotaryFactor": 12},
+        }
+    }
+    _write_json(config_path, original)
+    snapshot = one_dragon.snapshot_global_battle_config(tmp_path)
+    settings = {"enabled": True, "lockLostWaitTime": 0.8}
+
+    assert (
+        autofight.apply_shared_defaults(tmp_path, settings, snapshot=snapshot) is True
+    )
+    # 这三个值已经等于本次期望值，不会写入，也不能进入还原快照。
+    untouched = (
+        ("autoFightConfig", "lockLostWaitTime"),
+        ("autoFightConfig", "drawRecognitionResults"),
+        ("autoFightConfig", "finishDetectConfig", "rotaryFactor"),
+    )
+    assert not any(leaf in snapshot for leaf in untouched)
+    assert ("autoFightConfig", "enableCombatTargeting") in snapshot
+    assert ("autoLeyLineOutcropConfig", "fightConfig", "swimmingEnabled") in snapshot
+
+    # 运行期间原生设置改动未注入字段；收尾只撤回本次注入，不覆盖原生新值。
+    written = _read_json(config_path)
+    written["autoFightConfig"]["lockLostWaitTime"] = 1.75
+    written["autoFightConfig"]["drawRecognitionResults"] = False
+    written["autoFightConfig"]["finishDetectConfig"]["rotaryFactor"] = 5
+    _write_json(config_path, written)
+    one_dragon.restore_global_battle_config(tmp_path, snapshot)
+    restored = _read_json(config_path)
+    assert restored["autoFightConfig"]["lockLostWaitTime"] == 1.75
+    assert restored["autoFightConfig"]["drawRecognitionResults"] is False
+    assert restored["autoFightConfig"]["finishDetectConfig"]["rotaryFactor"] == 5
+    assert "enableCombatTargeting" not in restored["autoFightConfig"]
+    assert "autoLeyLineOutcropConfig" not in restored
 
 
 def test_custom_group_autofight_merges_into_owner_copy_not_native(tmp_path):
@@ -282,6 +342,91 @@ def test_custom_group_validation_is_atomic(tmp_path):
     assert list(_copy.rglob("*.json")) == []
 
 
+def test_partial_group_autofight_save_does_not_enable_pathing(tmp_path):
+    """只保存修改项时不得顺手打开原本关闭的组级地图追踪配置。"""
+
+    sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+    native = tmp_path / "User" / "ScriptGroup" / "regular.json"
+    group = {
+        "name": "regular",
+        "config": {
+            "pathingConfig": {
+                "enabled": False,
+                "autoFightEnabled": True,
+                "autoFightConfig": {"timeout": 120},
+            }
+        },
+        "projects": [],
+    }
+    _write_json(native, group)
+
+    saved = autofight.write_group_autofight(
+        tmp_path, sid, uid, "regular", {"timeout": 180}
+    )
+    assert saved["timeout"] == 180
+    assert saved["autoFightEnabled"] is True
+    owner = _read_json(tmp_path / "data" / sid / uid / "ScriptGroup" / "regular.json")
+    pathing = owner["config"]["pathingConfig"]
+    assert pathing["enabled"] is False
+    assert pathing["autoFightEnabled"] is True
+    assert pathing["autoFightConfig"]["timeout"] == 180
+    assert _read_json(native) == group
+
+    # 只有显式提交 autoFightEnabled=true 才保留原生「打开组级战斗同时打开地图追踪」联动。
+    autofight.write_group_autofight(
+        tmp_path, sid, uid, "regular", {"autoFightEnabled": True}
+    )
+    owner = _read_json(tmp_path / "data" / sid / uid / "ScriptGroup" / "regular.json")
+    assert owner["config"]["pathingConfig"]["enabled"] is True
+
+
+def test_newly_copied_js_instance_first_autofight_save_uses_source_name(tmp_path):
+    """复制出的 JS 多实例尚无独立副本时，首次保存须按原脚本名解析并写实例副本。"""
+
+    sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+    source_name = "Demo-2026"
+    instance_name = f"{source_name}-49"
+    script = tmp_path / "User" / "JsScript" / source_name / "main.js"
+    script.parent.mkdir(parents=True)
+    script.write_text("// test script", encoding="utf-8")
+
+    before = autofight.read_group_autofight(
+        tmp_path, sid, uid, instance_name, source_name=source_name
+    )
+    assert before["autoFightEnabled"] is True
+    assert before["timeout"] == 120
+    assert not one_dragon.per_owner_script_group_path(sid, uid, instance_name).exists()
+
+    saved = autofight.write_group_autofight(
+        tmp_path,
+        sid,
+        uid,
+        instance_name,
+        {"timeout": 180, "guardianAvatar": "3"},
+        source_name=source_name,
+    )
+    assert saved["timeout"] == 180
+    assert saved["guardianAvatar"] == "3"
+    copy_path = one_dragon.per_owner_script_group_path(sid, uid, instance_name)
+    assert copy_path.is_file()
+    owner = _read_json(copy_path)
+    assert owner["name"] == instance_name
+    assert owner["projects"][0]["type"] == "Javascript"
+    assert owner["projects"][0]["folderName"] == source_name
+    pathing = owner["config"]["pathingConfig"]
+    assert pathing["autoFightConfig"]["timeout"] == 180
+    assert not one_dragon.per_owner_script_group_path(sid, uid, source_name).exists()
+    assert not (tmp_path / "User" / "ScriptGroup" / f"{instance_name}.json").exists()
+
+    # 已有实例副本后继续局部保存，仍写当前实例，不碰原脚本名对应的副本。
+    saved = autofight.write_group_autofight(
+        tmp_path, sid, uid, instance_name, {"timeout": 240}, source_name=source_name
+    )
+    assert saved["timeout"] == 240
+    assert saved["guardianAvatar"] == "3"
+    assert not one_dragon.per_owner_script_group_path(sid, uid, source_name).exists()
+
+
 def test_pathing_custom_item_keeps_its_own_execution_group_config(tmp_path):
     sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
     route = tmp_path / "User" / "AutoPathing" / "myroute.json"
@@ -309,6 +454,153 @@ def test_pathing_custom_item_keeps_its_own_execution_group_config(tmp_path):
     assert config["autoFightEnabled"] is True
     assert config["autoFightConfig"]["lockLostWaitTime"] == 1.25
     assert config["autoFightConfig"]["guardianAvatar"] == "3"
+
+
+def _scope_worker(tmp_path, queue, *, execution_layer, groups=None, plan=None):
+    sid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+    group = tmp_path / "User" / "ScriptGroup" / "Example.json"
+    _write_json(
+        group,
+        {
+            "name": "Example",
+            "config": {"pathingConfig": {"enabled": True, "autoFightEnabled": False}},
+            "projects": [{"name": "main.js", "type": "Javascript"}],
+        },
+    )
+    worker = object.__new__(AutoProxyTask)
+    worker.script_root_path = tmp_path
+    worker.script_info = SimpleNamespace(script_id=sid)
+    worker.cur_user_item = SimpleNamespace(user_id=uid, name="scope")
+    worker.cur_user_config = SimpleNamespace(
+        OneDragon=SimpleNamespace(
+            PartyName="",
+            DailyRewardPartyName="",
+            AutoBossStrategyName="",
+            AutoFightDefaults='{"enabled":true,"lockLostWaitTime":0.9}',
+        )
+    )
+    worker.od_fields = worker.cur_user_config.OneDragon
+    worker.config_owner = uid
+    worker.use_mas_config = True
+    worker.use_execution_layer = execution_layer
+    worker.use_custom_groups = False
+    worker.one_dragon_custom_groups = []
+    worker.one_dragon_groups = groups or []
+    worker.one_dragon_queue = queue
+    worker.custom_exec_enabled = execution_layer and any(
+        entry.get("enabled", True)
+        and entry.get("kind") in {"js", "pathing", "scriptgroup", "keymouse"}
+        for entry in queue
+    )
+    worker.plan_mode = execution_layer and bool(plan)
+    worker.plan_combat_bases = {"自动秘境"} if plan else set()
+    worker.exec_plan_steps = list(plan or [])
+    worker.default_strategy_path = ""
+    worker.drop_statistics_enabled = False
+    worker._materialized_script_groups = []
+    worker._materialized_exec_groups = []
+    worker.exec_group_names = []
+    worker._write_one_dragon_config()
+    return worker
+
+
+_BUILTIN_QUEUE = [{"kind": "builtin", "name": "自动秘境", "enabled": True}]
+_CUSTOM_QUEUE = [{"kind": "js", "name": "Example", "enabled": True}]
+_PLAN = [{"uid": "step", "kind": "builtin", "name": "自动秘境", "enabled": True}]
+
+
+@pytest.mark.parametrize(
+    (
+        "queue",
+        "execution_layer",
+        "groups",
+        "plan",
+        "builtin",
+        "custom",
+        "exec_batches",
+    ),
+    [
+        (_CUSTOM_QUEUE, True, [], [], False, True, ["custom"]),
+        (_BUILTIN_QUEUE, True, ["自动秘境"], _PLAN, True, False, ["builtin"]),
+        (
+            _BUILTIN_QUEUE + _CUSTOM_QUEUE,
+            True,
+            ["自动秘境"],
+            _PLAN,
+            True,
+            True,
+            ["builtin", "custom"],
+        ),
+        (_CUSTOM_QUEUE, False, [], [], False, True, []),
+        (_BUILTIN_QUEUE, False, ["自动秘境"], [], True, False, []),
+        (
+            _BUILTIN_QUEUE + _CUSTOM_QUEUE,
+            False,
+            ["自动秘境"],
+            [],
+            True,
+            True,
+            [],
+        ),
+    ],
+)
+def test_runtime_scopes_identify_actual_builtin_and_custom_groups(
+    tmp_path, queue, execution_layer, groups, plan, builtin, custom, exec_batches
+):
+    worker = _scope_worker(
+        tmp_path, queue, execution_layer=execution_layer, groups=groups, plan=plan
+    )
+
+    assert (
+        worker._exec_runs_builtin_combat or worker._native_runs_builtin_combat
+    ) is builtin
+    assert (
+        worker._exec_runs_custom_groups or worker._native_runs_custom_groups
+    ) is custom
+    assert [scope for _, scope in worker._execution_batches()] == exec_batches
+    assert worker._shared_autofight_settings_enabled() is True
+
+
+def test_execution_batches_preserve_mixed_queue_order():
+    worker = object.__new__(AutoProxyTask)
+    worker._exec_group_scopes = [
+        ("custom-a", "custom"),
+        ("custom-b", "custom"),
+        ("builtin", "builtin"),
+        ("custom-c", "custom"),
+    ]
+    assert worker._execution_batches() == [
+        (["custom-a", "custom-b"], "custom"),
+        (["builtin"], "builtin"),
+        (["custom-c"], "custom"),
+    ]
+
+
+def test_shared_defaults_receipt_restores_before_custom_batch(tmp_path):
+    worker = _scope_worker(
+        tmp_path,
+        _BUILTIN_QUEUE + _CUSTOM_QUEUE,
+        execution_layer=True,
+        groups=["自动秘境"],
+        plan=_PLAN,
+    )
+    config_path = tmp_path / "User" / "config.json"
+    original = {"autoFightConfig": {"lockLostWaitTime": 2.0}}
+    _write_json(config_path, original)
+    worker._reseed_global_config = one_dragon.snapshot_global_battle_config(tmp_path)
+    assert [scope for _, scope in worker._execution_batches()] == [
+        "builtin",
+        "custom",
+    ]
+
+    receipt = worker._apply_shared_autofight_defaults()
+    assert _read_json(config_path)["autoFightConfig"]["lockLostWaitTime"] == 0.9
+    assert receipt
+    worker._restore_shared_autofight_stage(receipt)
+
+    # 进入自定义批次前已还原为原生值，且最终快照不再持有本次已撤回的临时回执。
+    assert _read_json(config_path) == original
+    assert not any(leaf in worker._reseed_global_config for leaf in receipt)
 
 
 def test_shareable_model_contains_hidden_defaults_field(tmp_path):

@@ -13,6 +13,8 @@ const props = defineProps<{
   editor: UserActions
   t: (key: string) => string
   name: string
+  /** 队列行持有的原脚本/配置组名；多实例首次保存时用于解析来源，落盘仍按 name。 */
+  sourceName?: string
   disabled?: boolean
 }>()
 
@@ -28,6 +30,8 @@ const loadError = ref('')
 let revision = 0
 let savedRevision = 0
 let timer: ReturnType<typeof setTimeout> | undefined
+/** 仅暂存自上次读取/保存以来用户真正改过的字段，避免把整表再提交成显式操作。 */
+let pending: Settings = {}
 
 function clearTimer() {
   if (timer) {
@@ -42,10 +46,11 @@ async function load() {
   loadError.value = ''
   revision = 0
   savedRevision = 0
+  pending = {}
   try {
     const result = await props.editor.get<{ data: Settings }>(
       'script-group/autofight',
-      { name: props.name }
+      { name: props.name, sourceName: props.sourceName ?? '' }
     )
     data.value = result.data ?? {}
   } catch (cause) {
@@ -68,6 +73,7 @@ function schedule() {
 function update(key: string, value: Value) {
   if (props.disabled) return
   data.value = { ...data.value, [key]: value }
+  pending[key] = value
   revision++
   schedule()
 }
@@ -76,16 +82,26 @@ async function saveNow(name = props.name) {
   clearTimer()
   if (props.disabled || revision <= savedRevision || saving.value) return
   const sending = revision
-  const snapshot = { ...data.value }
+  const snapshot = { ...pending }
   saving.value = true
   let ok = false
   try {
     const result = await props.editor.post<{ data: Settings }>(
       'script-group/autofight',
-      { name, settings: snapshot }
+      { name, sourceName: props.sourceName ?? '', settings: snapshot }
     )
     savedRevision = Math.max(savedRevision, sending)
-    if (revision === sending) data.value = result.data ?? snapshot
+    const nextData = result.data ?? { ...data.value }
+    if (revision === sending) {
+      pending = {}
+      data.value = nextData
+    } else {
+      // 保存期间的新编辑继续留在 pending，不能被这次响应覆盖或丢弃。
+      for (const key of Object.keys(snapshot)) {
+        if (key in pending && Object.is(pending[key], snapshot[key])) delete pending[key]
+      }
+      data.value = { ...nextData, ...pending }
+    }
     emit('saved')
     ok = true
   } catch (cause) {

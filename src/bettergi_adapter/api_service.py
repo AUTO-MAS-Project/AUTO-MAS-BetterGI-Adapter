@@ -496,7 +496,9 @@ async def save_autofight_defaults(script_id: str, user_id: str, settings: dict) 
     return normalized
 
 
-def read_script_group_autofight(script_id: str, user_id: str, *, name: str) -> dict:
+def read_script_group_autofight(
+    script_id: str, user_id: str, *, name: str, source_name: str | None = None
+) -> dict:
     """读取自定义 ScriptGroup 的组级 AutoFight 高级字段。"""
 
     from bettergi_adapter.tools import autofight
@@ -510,6 +512,7 @@ def read_script_group_autofight(script_id: str, user_id: str, *, name: str) -> d
         user_id,
         name,
         owner=_config_owner(script_config, user_id),
+        source_name=source_name or None,
     )
 
 
@@ -519,6 +522,7 @@ def save_script_group_autofight(
     *,
     name: str,
     settings: dict,
+    source_name: str | None = None,
 ) -> dict:
     """把组级 AutoFight 高级字段写回 owner 配置组副本并返回规整结果。"""
 
@@ -536,6 +540,7 @@ def save_script_group_autofight(
         name,
         settings,
         owner=_config_owner(script_config, user_id),
+        source_name=source_name or None,
     )
 
 

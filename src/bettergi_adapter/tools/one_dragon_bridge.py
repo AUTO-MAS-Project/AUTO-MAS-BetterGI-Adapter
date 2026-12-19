@@ -179,10 +179,12 @@ def build_execution_segments(
 
     def _append_synthetic(projects: list[Any]) -> None:
         """把项目并入末尾的合成段；末尾不是合成段则新开一段。"""
-        if segments and segments[-1]["config"] is None:
+        if segments and segments[-1].get("scope") == "builtin":
             segments[-1]["projects"].extend(projects)
         else:
-            segments.append({"config": None, "projects": list(projects)})
+            segments.append(
+                {"config": None, "projects": list(projects), "scope": "builtin"}
+            )
 
     for entry in queue or []:
         if not isinstance(entry, dict):
@@ -215,7 +217,13 @@ def build_execution_segments(
             continue
         # 所有自定义项都保留自己的 group.config：Pathing 与走默认 AutoFight 的 JS
         # 依赖组级 pathingConfig（含 autoFightConfig）；录制项保留配置也无害。
-        segments.append({"config": group.get("config"), "projects": projects})
+        segments.append(
+            {
+                "config": group.get("config"),
+                "projects": projects,
+                "scope": "custom",
+            }
+        )
 
     # 兜底：队列里没有战斗项（如空队列 / 战斗项全被禁用）但仍有 Plan 时，
     # 仍要跑战斗段——与旧行为（战斗先跑）一致，插到最前面。
@@ -229,6 +237,7 @@ def build_execution_segments(
                         plan_steps, default_strategy_path=default_strategy_path
                     )
                 ],
+                "scope": "builtin",
             },
         )
     return segments

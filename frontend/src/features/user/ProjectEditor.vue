@@ -533,6 +533,7 @@ defineExpose({
           :editor="editor"
           :t="t"
           :name="props.name"
+          :source-name="props.row.name"
           :disabled="disabled"
           @saved="load"
         />

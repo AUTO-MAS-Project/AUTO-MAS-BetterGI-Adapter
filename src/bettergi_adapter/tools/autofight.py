@@ -298,11 +298,27 @@ def _set_path(config: dict[str, Any], path: tuple[str, ...], value: Any) -> bool
     return True
 
 
-def apply_shared_defaults(root: Path, raw: Any) -> bool:
+def _leaf_state(config: dict[str, Any], leaf: tuple[str, ...]) -> tuple[bool, Any]:
+    current: Any = config
+    for part in leaf:
+        if not isinstance(current, dict) or part not in current:
+            return False, None
+        current = current[part]
+    return True, copy.deepcopy(current)
+
+
+def apply_shared_defaults(
+    root: Path,
+    raw: Any,
+    *,
+    snapshot: dict[tuple[str, ...], tuple[bool, Any]] | None = None,
+) -> bool:
     """把已启用的共享默认值写入原生全局配置。
 
-    调用方必须在写前用 ``one_dragon.snapshot_global_battle_config`` 快照并在结束时还原。
-    仅 ``enabled=True`` 时写入；返回是否实际改写了文件。
+    调用方必须在写前用 ``one_dragon.snapshot_global_battle_config`` 取得运行快照，并把
+    同一份 ``snapshot`` 传进来：只有本次实际改写的叶子才登记原始值，结束时也只还原
+    这些叶子，未注入的字段留给 BetterGI 原生设置。仅 ``enabled=True`` 时写入；返回是否
+    实际改写了文件。
     """
 
     values = normalize_shared_defaults(raw, strict=False)
@@ -316,24 +332,41 @@ def apply_shared_defaults(root: Path, raw: Any) -> bool:
         if not isinstance(config, dict):
             config = {}
         changed = False
+
+        def apply_leaf(leaf: tuple[str, ...], value: Any) -> None:
+            nonlocal changed
+            existed, current = _leaf_state(config, leaf)
+            if existed and current == value:
+                return
+            if snapshot is not None and leaf not in snapshot:
+                snapshot[leaf] = (existed, current if existed else None)
+            changed |= _set_path(config, leaf, value)
+
         for key in _SHARED_GLOBAL_KEYS:
-            changed |= _set_path(config, ("autoFightConfig", key), values[key])
+            apply_leaf(("autoFightConfig", key), values[key])
         for key in _FINISH_CONVERTERS:
-            changed |= _set_path(
-                config,
+            apply_leaf(
                 ("autoFightConfig", "finishDetectConfig", key),
                 values[f"finishDetectConfig.{key}"],
             )
         # 地花正常非空策略不会从全局 AutoFight 复制；A/B 中它可消费的字段写自己的 fightConfig。
         for key in _SHARED_LEYLINE_KEYS:
-            changed |= _set_path(
-                config,
+            apply_leaf(
                 ("autoLeyLineOutcropConfig", "fightConfig", key),
                 values[key],
             )
         if changed:
             one_dragon.write_file(config_path, config)
         return changed
+
+
+def restore_shared_defaults(
+    root: Path, snapshot: dict[tuple[str, ...], tuple[bool, Any]]
+) -> None:
+    """只撤回 ``apply_shared_defaults`` 实际登记并注入的叶子。"""
+    from . import one_dragon
+
+    one_dragon.restore_global_battle_leaves(root, snapshot)
 
 
 # ---- 自定义 ScriptGroup：组级 pathingConfig.autoFightConfig ----
@@ -463,13 +496,14 @@ def read_group_autofight(
     name: str,
     *,
     owner: str | None = None,
+    source_name: str | None = None,
 ) -> dict[str, Any]:
     """读取自定义 ScriptGroup 的组级 AutoFight 视图（不因读取而落盘）。"""
 
     from . import one_dragon
 
     group = one_dragon.read_user_script_group(
-        root, script_id, user_id, name, owner=owner
+        root, script_id, user_id, name, owner=owner, source_name=source_name
     )
     if not isinstance(group, dict) or not group:
         group = {}
@@ -484,6 +518,7 @@ def write_group_autofight(
     settings: dict[str, Any],
     *,
     owner: str | None = None,
+    source_name: str | None = None,
 ) -> dict[str, Any]:
     """把右栏高级设置合并写回 owner 的 ScriptGroup 副本。
 
@@ -496,11 +531,14 @@ def write_group_autofight(
     if not isinstance(settings, dict):
         raise ValueError("settings 必须为对象")
     group = one_dragon.read_user_script_group(
-        root, script_id, user_id, name, owner=owner
+        root, script_id, user_id, name, owner=owner, source_name=source_name
     )
     if not isinstance(group, dict) or not group:
+        # 队列多实例的 ``name`` 是带行后缀的副本键；首次保存尚无独立副本时，用运行时
+        # 持有的原脚本名（缺省回退实例名解析）定位来源，但落盘仍写当前实例自己的副本。
+        base = source_name or one_dragon._instance_base_name(name) or name
         group = one_dragon.resolve_custom_group(
-            root, script_id, user_id, name, name, owner=owner
+            root, script_id, user_id, name, base, owner=owner
         )
     if not isinstance(group, dict) or not group:
         raise ValueError(f"配置组 {name} 不存在")

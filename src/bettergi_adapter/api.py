@@ -78,6 +78,10 @@ class BetterGIScriptGroupAutoFightIn(BaseModel):
     scriptId: str = Field(..., description="所属托管ID")
     userId: str = Field(..., description="账号ID（owner 解析用）")
     name: str = Field(..., min_length=1, description="配置组引用名")
+    sourceName: str | None = Field(
+        default=None,
+        description="原脚本/配置组基名（多实例首次保存时定位来源；不改变副本落盘名称）",
+    )
     settings: Dict[str, Any] = Field(
         default_factory=dict,
         description="组级 autoFightEnabled 与 pathingConfig.autoFightConfig 字段",
@@ -1056,14 +1060,16 @@ async def save_bettergi_autofight_defaults_api(
     operation_id="get_bettergi_script_group_autofight_api",
 )
 async def get_bettergi_script_group_autofight_api(
-    scriptId: str, userId: str, name: str
+    scriptId: str, userId: str, name: str, sourceName: str | None = None
 ) -> BetterGIOneDragonSettingsOut:
     """读取组级 pathingConfig.autoFightConfig；缺失时返回该组类型的默认值。"""
 
     try:
         from bettergi_adapter import api_service as bettergi_api
 
-        data = bettergi_api.read_script_group_autofight(scriptId, userId, name=name)
+        data = bettergi_api.read_script_group_autofight(
+            scriptId, userId, name=name, source_name=sourceName
+        )
         return BetterGIOneDragonSettingsOut(
             code=200,
             status="success",
@@ -1101,7 +1107,11 @@ async def save_bettergi_script_group_autofight_api(
         from bettergi_adapter import api_service as bettergi_api
 
         data = bettergi_api.save_script_group_autofight(
-            req.scriptId, req.userId, name=req.name, settings=req.settings
+            req.scriptId,
+            req.userId,
+            name=req.name,
+            settings=req.settings,
+            source_name=req.sourceName,
         )
         return BetterGIOneDragonSettingsOut(
             code=200,
