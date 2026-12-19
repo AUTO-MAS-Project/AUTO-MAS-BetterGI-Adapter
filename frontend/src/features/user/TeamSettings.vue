@@ -983,25 +983,20 @@ const bossesInRegion = (region?: string): Option[] =>
   justify-content: space-between;
   gap: 6px;
   width: 100%;
-  min-height: 34px;
-  padding: 5px 10px;
-  border: 1px solid var(--ant-color-border, #d9d9d9);
-  border-radius: 6px;
-  background: var(--ant-color-bg-container);
+  min-height: 32px;
+  padding: 4px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: #000;
   font: inherit;
   line-height: 1.5;
   text-align: left;
   cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    color 0.15s ease,
-    background 0.15s ease;
+  transition: color 0.15s ease;
 }
 
 .bgi-team-strategy-button:hover:not(:disabled) {
-  border-color: var(--ant-color-primary, #1677ff);
-  background: var(--ant-color-primary-bg, rgba(22, 119, 255, 0.06));
   color: var(--ant-color-primary, #1677ff);
 }
 
@@ -1055,6 +1050,24 @@ const bossesInRegion = (region?: string): Option[] =>
 .bgi-team-inline-input,
 .bgi-team-advanced-input {
   width: 100%;
+}
+
+.bgi-team-advanced-input {
+  padding-inline: 0 !important;
+  border: none !important;
+  border-radius: 0;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.bgi-team-advanced-input:hover,
+.bgi-team-advanced-input:focus,
+.bgi-team-advanced-input:focus-visible {
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .bgi-team-inline-input :deep(input),

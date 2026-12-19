@@ -18,6 +18,7 @@
   "plugins.bettergi_adapter.config.Info.RootPath.label": "BetterGI のインストール先",
   "plugins.bettergi_adapter.config.Info.RootPath.tip": "BetterGI.exe があるフォルダーを選択します",
   "plugins.bettergi_adapter.config.notify.if_send_drop_statistics.label": "ドロップ統計",
+  "plugins.bettergi_adapter.config.notify.push_log_mode.label": "収集ノードの詳細",
   "plugins.bettergi_adapter.config.OneDragon.AutoBossStrategyName.label": "汎用戦闘戦略",
   "plugins.bettergi_adapter.config.OneDragon.AutoFightDefaults.label": "共有自動戦闘デフォルト",
   "plugins.bettergi_adapter.config.OneDragon.CustomGroups.label": "カスタムグループ",

@@ -18,6 +18,7 @@
   "plugins.bettergi_adapter.config.Info.RootPath.label": "BetterGI installationsmapp",
   "plugins.bettergi_adapter.config.Info.RootPath.tip": "Välj den mapp som innehåller BetterGI.exe",
   "plugins.bettergi_adapter.config.notify.if_send_drop_statistics.label": "Släpp statistik",
+  "plugins.bettergi_adapter.config.notify.push_log_mode.label": "Detaljer för insamlade noder",
   "plugins.bettergi_adapter.config.OneDragon.AutoBossStrategyName.label": "Allmän stridsstrategi",
   "plugins.bettergi_adapter.config.OneDragon.AutoFightDefaults.label": "Delade AutoFight-standardvärden",
   "plugins.bettergi_adapter.config.OneDragon.CustomGroups.label": "Anpassade grupper",

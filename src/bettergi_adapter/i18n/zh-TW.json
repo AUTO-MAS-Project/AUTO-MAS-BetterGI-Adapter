@@ -18,6 +18,7 @@
   "plugins.bettergi_adapter.config.Info.RootPath.label": "腳本根目錄",
   "plugins.bettergi_adapter.config.Info.RootPath.tip": "選擇 BetterGI.exe 所在目錄",
   "plugins.bettergi_adapter.config.notify.if_send_drop_statistics.label": "掉落統計",
+  "plugins.bettergi_adapter.config.notify.push_log_mode.label": "採集節點詳情",
   "plugins.bettergi_adapter.config.OneDragon.AutoBossStrategyName.label": "通用戰鬥策略",
   "plugins.bettergi_adapter.config.OneDragon.AutoFightDefaults.label": "共享戰鬥預設值",
   "plugins.bettergi_adapter.config.OneDragon.CustomGroups.label": "自訂配置組",

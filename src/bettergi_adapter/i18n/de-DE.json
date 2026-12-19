@@ -18,6 +18,7 @@
   "plugins.bettergi_adapter.config.Info.RootPath.label": "Installationsordner von BetterGI",
   "plugins.bettergi_adapter.config.Info.RootPath.tip": "Wählen Sie den Ordner aus, der BetterGI.exe enthält",
   "plugins.bettergi_adapter.config.notify.if_send_drop_statistics.label": "Fallstatistik",
+  "plugins.bettergi_adapter.config.notify.push_log_mode.label": "Sammelknotendetails",
   "plugins.bettergi_adapter.config.OneDragon.AutoBossStrategyName.label": "Allgemeine Kampfstrategie",
   "plugins.bettergi_adapter.config.OneDragon.AutoFightDefaults.label": "Gemeinsame AutoFight-Standardwerte",
   "plugins.bettergi_adapter.config.OneDragon.CustomGroups.label": "Benutzerdefinierte Gruppen",
