@@ -229,6 +229,7 @@ async def test_execution_uses_log_progress_and_terminal_markers(monkeypatch, sce
     monkeypatch.setattr(mod, "point", lambda *args: None)
     log = SimpleNamespace(set_state=AsyncMock(), content=[])
     worker = object.__new__(AutoProxyTask)
+    worker._replay = mod.FailureReplay()
     worker.exec_group_names = ["group"]
     worker.cur_user_item = SimpleNamespace(
         name="test", add_log_record=AsyncMock(return_value=log)
@@ -337,10 +338,12 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
     worker.script_info = SimpleNamespace(name="test")
     worker.cur_user_uid = uuid4()
     worker.task_info = SimpleNamespace()
-    worker.history = SimpleNamespace(
-        begin_user_history_capture=lambda *args, **kwargs: None,
-        save_user_history=AsyncMock(),
-    )
+    from auto_mas_core import History
+
+    from bettergi_adapter.history import FailureReplay
+
+    worker._replay = FailureReplay()
+    monkeypatch.setattr(History, "record", AsyncMock())
     worker.log_monitor = None
     worker.run_complete = True
     worker.cancelled = worker.drop_statistics_enabled = False
@@ -356,7 +359,7 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
     monkeypatch.setattr(mod.Notify, "push_statistics_report", push_report)
 
     await worker.finish_account()
-    records = worker.history.save_user_history.await_args.args[0]
+    records = [call.args[0] for call in History.record.await_args_list]
     assert [record.status for record in records] == ["success"]
     assert worker.cur_user_config.Data.ProxyTimes == 1
     push_report.assert_awaited_once()

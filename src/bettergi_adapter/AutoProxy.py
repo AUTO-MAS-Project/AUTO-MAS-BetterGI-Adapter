@@ -60,6 +60,7 @@ from auto_mas_core.host.utils_common_process_runner import (
 
 import bettergi_adapter.report as _format_bettergi
 
+from .history import FailureReplay, save_history
 from .tools import (
     account_switch,
     account_switch_native,
@@ -379,7 +380,7 @@ class AutoProxyTask(AutoProxyWorker):
         super().__init__(expander, user, config, device=device)
         self.execution_failure_summary = ""
         self.script_config = expander.script_config
-        self.history = expander.history
+        self._replay = FailureReplay()
         self.cur_user_item = user
         self.cur_user_uid = uuid.UUID(user.info.user_id)
         self.cur_user_config = config
@@ -1177,6 +1178,7 @@ class AutoProxyTask(AutoProxyWorker):
             if self.run_complete:
                 break
             begin_attempt(self, i + 1)
+            self._replay.started = False
             logger.info(
                 f"账号 {self.cur_user_item.name} - 尝试次数: {i + 1}/{run_limit}"
             )
@@ -1222,6 +1224,7 @@ class AutoProxyTask(AutoProxyWorker):
                 target_process=self.script_target_process_info,
                 elevated=self._launch_elevated(),
             )
+            self._replay.started = True
 
             # 启动日志监控（文件日志）
             # 传入可调用对象让监控器按日期滚动日志跨零点自动切换新文件，
@@ -1257,7 +1260,8 @@ class AutoProxyTask(AutoProxyWorker):
             await self.script_info.set_log(
                 f"{self.cur_user_log.status}\n正在中止相关程序"
             )
-            await self.kill_managed_process()
+            async with self._replay_before_stop(final=i + 1 == run_limit):
+                await self.kill_managed_process()
             try:
                 await Notify.send_notice(
                     LocalNotice(
@@ -1650,6 +1654,7 @@ class AutoProxyTask(AutoProxyWorker):
                 target_process=self.script_target_process_info,
                 elevated=self._launch_elevated(),
             )
+            self._replay.started = True
             result["started"] = True
             await asyncio.sleep(1)
             point(self, "run")
@@ -1695,6 +1700,7 @@ class AutoProxyTask(AutoProxyWorker):
             failure_reason = f"执行层执行异常: {e}"
         finally:
             await monitor.stop()
+            # 执行层结束后还可能运行一条龙，账号终态由后续调度与收尾确认。
             await self.kill_managed_process()
             # 「段」组文件由 _restore_one_dragon_config 统一删除（含异常路径）
 
@@ -2168,20 +2174,23 @@ class AutoProxyTask(AutoProxyWorker):
         finally:
             await self.run_user_scripts_after()
 
-    async def finish_account(self):
-        self.history.begin_user_history_capture(
-            self.script_info,
-            self.cur_user_item,
-            failed=bool(self.cur_user_item.log_record)
+    def _replay_before_stop(self, *, final: bool = True):
+        return self._replay.before_stop(
+            failed=final
+            and self._replay.started
             and not self.run_complete
-            and not self.cancelled,
+            and not self.cancelled
+            and self.script_config.Run.failure_replay_enabled
         )
+
+    async def finish_account(self):
 
         # 结束时先清理进程与监控
         if self.log_monitor is not None:
             with suppress(Exception):
                 await self.log_monitor.stop()
-        await self.kill_managed_process()
+        async with self._replay_before_stop():
+            await self.kill_managed_process()
 
         # 关闭游戏可能撞上客户端自行退出；运行结果仍须保存。
         try:
@@ -2347,12 +2356,9 @@ class AutoProxyTask(AutoProxyWorker):
         self._restore_one_dragon_config()
 
         if history_records:
-            await self.history.save_user_history(
-                history_records,
-                script=self.script_info,
-                user=self.cur_user_item,
-                log_warning=logger.opt(exception=True).warning,
-            )
+            if not self.cancelled:
+                self._replay.attach(history_records)
+            await save_history(history_records)
 
         if history_records:
             try:
@@ -2477,7 +2483,8 @@ class AutoProxyTask(AutoProxyWorker):
                 ),
             )
         with suppress(Exception):
-            await self.kill_managed_process()
+            async with self._replay_before_stop():
+                await self.kill_managed_process()
         with suppress(Exception):
             await self._persist_user_run_result()
 

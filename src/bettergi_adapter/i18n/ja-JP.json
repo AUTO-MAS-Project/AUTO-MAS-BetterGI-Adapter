@@ -524,5 +524,7 @@
   "plugins.bettergi_adapter.panel.editor.星期四": "木曜日",
   "plugins.bettergi_adapter.panel.editor.星期五": "金曜日",
   "plugins.bettergi_adapter.panel.editor.星期六": "土曜日",
-  "plugins.bettergi_adapter.panel.editor.星期日": "日曜日"
+  "plugins.bettergi_adapter.panel.editor.星期日": "日曜日",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.label": "OBS 失敗時のリプレイ",
+  "plugins.bettergi_adapter.script.config.Run.failure_replay_enabled.tip": "この設定のアカウントで最終的に失敗した場合のみリプレイを保存します。先にツールボックスで OBS リプレイを設定し、有効にしてください。"
 }

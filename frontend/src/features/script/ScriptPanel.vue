@@ -7,6 +7,7 @@ import {
   ScriptHardTimeoutField,
   ScriptRunLimitField,
   SectionCard,
+  SwitchTile,
 } from '@auto-mas/ui'
 import { GameBindingBlock } from '@auto-mas/blocks'
 import { usePanel, type PluginPanelContext, type PluginPanelValue } from '@auto-mas/host'
@@ -109,6 +110,12 @@ async function pickRoot() {
   })
   if (!saved) pathDraft.value = String(config.value.Info?.RootPath ?? '')
 }
+
+const replayHint = computed(() =>
+  panel.groups.value.find(group => group.name === 'Run')?.hints.find(
+    hint => hint.field === 'failure_replay_enabled'
+  )
+)
 </script>
 
 <template>
@@ -330,6 +337,14 @@ async function pickRoot() {
           />
         </a-col>
       </a-row>
+      <SwitchTile
+        v-if="replayHint"
+        :checked="config.Run?.failure_replay_enabled === true"
+        :title="panel.t('script.config.Run.failure_replay_enabled.label')"
+        :description="panel.t('script.config.Run.failure_replay_enabled.tip')"
+        :disabled="disabled || !replayHint.editable"
+        @change="commit('Run', { failure_replay_enabled: $event })"
+      />
     </SectionCard>
   </a-form>
 </template>
