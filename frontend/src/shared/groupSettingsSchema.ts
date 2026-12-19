@@ -18,8 +18,8 @@ export type DragonSettingField = {
   help?: string
   /** bool 反向显示/写回（true=界面勾选时存 false；用于「原粹树脂耗尽模式」等反义开关） */
   invert?: boolean
-  /** 数据来源：默认一条龙 per-user JSON；globalDomain/globalStygian 走 BGI 全局 config.json 段 */
-  source?: 'dragon' | 'globalDomain' | 'globalStygian'
+  /** 数据来源：默认一条龙 per-user JSON；globalDomain/globalStygian 走 BGI 全局 config.json 段；autoFight 为四个战斗专项共享的适配层默认值 */
+  source?: 'dragon' | 'globalDomain' | 'globalStygian' | 'autoFight'
   /** 供模板 v-for key 去重：同一数据 key 可派生出多个界面字段（如互斥双开关） */
   id?: string
   /** 受控字段：仅当 masterKey 对应值 === masterValue 时可编辑（masterInvert=true 则取反判断） */

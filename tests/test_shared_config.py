@@ -410,7 +410,7 @@ async def test_copy_task_config_both_directions(monkeypatch, tmp_path):
     assert stats == {
         "source": "independent",
         "target": "shared",
-        "fields": 11,
+        "fields": 12,  # 任务字段新增适配层 AutoFightDefaults，随 owner 一起复制
         "files": 1,
     }
     assert script.Shared.Plan == '{"steps":[9]}'

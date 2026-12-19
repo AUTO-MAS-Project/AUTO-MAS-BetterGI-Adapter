@@ -6,11 +6,14 @@ import type { UserActions } from './userActions'
 import type { Boss, Domain, Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
 import {
-  BUILTIN_GROUP_SETTING_SECTIONS,
   type DragonSettingField,
   type DragonSettingSection,
   type WeeklyDomainTableRow,
 } from '../../shared/groupSettingsSchema'
+import {
+  AUTOFIGHT_ADVANCED_TITLE,
+  builtinGroupSettingSections,
+} from '../../shared/autofightSchema'
 import SettingInput from './SettingInput.vue'
 import SettingsField from './SettingsField.vue'
 import SettingsPicker from './SettingsPicker.vue'
@@ -55,7 +58,7 @@ type Settings = Record<string, Value>
 const GUIDE = '根据提升指南选择秘境'
 
 const sections = computed<DragonSettingSection[]>(
-  () => BUILTIN_GROUP_SETTING_SECTIONS[props.group] ?? []
+  () => builtinGroupSettingSections(props.group)
 )
 const activeTab = ref('')
 watch(
@@ -478,6 +481,13 @@ async function refresh() {
 
       <a-tabs v-else v-model:activeKey="activeTab" class="bettergi-settings-tabs">
         <a-tab-pane v-for="section in sections" :key="section.title" :tab="t(section.title)">
+          <a-alert
+            v-if="section.title === AUTOFIGHT_ADVANCED_TITLE"
+            class="bettergi-autofight-notice"
+            type="info"
+            show-icon
+            :message="t('bettergiAutoFightSharedNotice')"
+          />
           <!-- 每周秘境 / 每日秘境：周表（默认 + 周一~周日），列对齐的表格 -->
           <div v-if="section.kind === 'weekly-table'" class="bettergi-weekly-wrap bettergi-weekly-domain-wrap">
             <div class="bettergi-weekly-top">

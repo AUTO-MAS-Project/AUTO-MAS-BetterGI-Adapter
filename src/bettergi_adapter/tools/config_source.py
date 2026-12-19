@@ -58,6 +58,7 @@ SHARED_SUB_DIRS = ("OneDragon", "ScriptGroup", "GlobalDomain", "GlobalStygian")
 
 SHARED_TASK_FIELDS = (
     "AutoBossStrategyName",
+    "AutoFightDefaults",
     "CustomGroups",
     "DailyRewardPartyName",
     "Groups",
@@ -137,7 +138,7 @@ def account_data_dir(script: Any, user: Any) -> Path:
 def task_fields(script: Any, user: Any) -> Any:
     """任务字段所在的配置组：shared 取 ``script.Shared``，否则取 ``user.OneDragon``。
 
-    调用方只依赖两侧同名的 11 个字段（见 :data:`SHARED_TASK_FIELDS`），
+    调用方只依赖两侧同名的字段（见 :data:`SHARED_TASK_FIELDS`），
     因此可以鸭子类型地读写，不需要分支。
     """
 

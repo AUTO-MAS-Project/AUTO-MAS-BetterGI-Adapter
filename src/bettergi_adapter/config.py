@@ -121,6 +121,13 @@ class ShareableTaskFields(ConfigGroup):
         description="战斗策略（对应 BetterGI 一条龙的 AutoBossStrategyName，留空不覆盖） 默认「根据队伍自动选择」为 BetterGI 内置策略名",
     )
 
+    AutoFightDefaults: Annotated[
+        str, ui(visibility=UiVisibility.HIDE)
+    ] = Field(
+        default_factory=lambda: "{}",
+        description="适配层共享战斗默认值（JSON 字符串，仅四个内置战斗专项使用；由「战斗策略高级」标签页读写，不属于原生配置）",
+    )
+
     CustomGroups: JsonListString = Field(
         default_factory=lambda: "[]",
         description='自定义配置组列表：JSON 数组字符串，元素为 {"name": str, "enabled": bool}',

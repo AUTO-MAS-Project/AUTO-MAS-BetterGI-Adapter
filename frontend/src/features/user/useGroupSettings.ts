@@ -5,16 +5,22 @@ import type { UserActions } from './userActions'
 import { MAS_CONFIG_NAME } from './useDragonQueue'
 
 /**
- * 内置组设置的三份数据来源：
+ * 内置组设置的四份数据来源：
  * - `dragon`：一条龙 per-user 副本（绝大多数字段）；
  * - `globalDomain` / `globalStygian`：BGI 全局 `config.json` 的秘境 / 幽境段。
+ * - `autoFight`：四个内置战斗专项共享的适配层 AutoFight 高级默认值。
  */
-export type GroupSettingsSource = 'dragon' | 'globalDomain' | 'globalStygian'
+export type GroupSettingsSource =
+  | 'dragon'
+  | 'globalDomain'
+  | 'globalStygian'
+  | 'autoFight'
 
 export const GROUP_SETTINGS_ENDPOINTS: Record<GroupSettingsSource, string> = {
   dragon: 'one-dragon/settings',
   globalDomain: 'global-domain/settings',
   globalStygian: 'global-stygian/settings',
+  autoFight: 'autofight/defaults',
 }
 
 

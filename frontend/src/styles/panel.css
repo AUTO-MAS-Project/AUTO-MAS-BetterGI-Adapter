@@ -351,3 +351,8 @@
   display: flex;
   justify-content: flex-end;
 }
+
+/* ---- 用户页：战斗策略高级 ---- */
+:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-autofight-notice {
+  margin-bottom: 12px;
+}

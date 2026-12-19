@@ -61,6 +61,29 @@ class BetterGIOneDragonSettingsOut(OutBase):
     )
 
 
+class BetterGIAutoFightDefaultsIn(BaseModel):
+    """共享 AutoFight 高级默认值写入载荷（四个内置战斗专项共用）。"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="账号ID（owner 解析用）")
+    settings: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="共享 AutoFight 高级字段（enabled + values/首领结束调优展平键）",
+    )
+
+
+class BetterGIScriptGroupAutoFightIn(BaseModel):
+    """自定义 ScriptGroup 组级 AutoFight 写入载荷。"""
+
+    scriptId: str = Field(..., description="所属托管ID")
+    userId: str = Field(..., description="账号ID（owner 解析用）")
+    name: str = Field(..., min_length=1, description="配置组引用名")
+    settings: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="组级 autoFightEnabled 与 pathingConfig.autoFightConfig 字段",
+    )
+
+
 class BetterGIPlanStepIn(BaseModel):
     """一条龙 Plan 里单个步骤的启用状态（批量写入用）"""
 
@@ -945,6 +968,160 @@ async def save_bettergi_one_dragon_settings_api(
             else 500,
             status="error",
             message=f"{type(e).__name__}: {str(e)}",
+        )
+
+
+@router.get(
+    "/bettergi/autofight/defaults",
+    tags=["BetterGI"],
+    summary="获取四个内置战斗专项共享的 AutoFight 高级默认值",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    operation_id="get_bettergi_autofight_defaults_api",
+)
+async def get_bettergi_autofight_defaults_api(
+    scriptId: str, userId: str
+) -> BetterGIOneDragonSettingsOut:
+    """按账号来源读取共享默认：shared 取托管字段，其余取账号 OneDragon 字段。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.read_autofight_defaults(scriptId, userId)
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="共享 AutoFight 高级默认值读取成功",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_autofight_defaults_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {e}",
+            data={},
+        )
+
+
+@router.post(
+    "/bettergi/autofight/defaults",
+    tags=["BetterGI"],
+    summary="保存共享 AutoFight 高级默认值",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    operation_id="save_bettergi_autofight_defaults_api",
+)
+async def save_bettergi_autofight_defaults_api(
+    req: BetterGIAutoFightDefaultsIn = Body(...),
+) -> BetterGIOneDragonSettingsOut:
+    """只保存适配层共享默认，不直接修改 BGI 原生配置；运行前才临时物化。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = await bettergi_api.save_autofight_defaults(
+            req.scriptId, req.userId, req.settings
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="共享 AutoFight 高级默认值已保存",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"save_bettergi_autofight_defaults_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {e}",
+            data={},
+        )
+
+
+@router.get(
+    "/bettergi/script-group/autofight",
+    tags=["BetterGI"],
+    summary="获取自定义配置组的组级 AutoFight 高级设置",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    operation_id="get_bettergi_script_group_autofight_api",
+)
+async def get_bettergi_script_group_autofight_api(
+    scriptId: str, userId: str, name: str
+) -> BetterGIOneDragonSettingsOut:
+    """读取组级 pathingConfig.autoFightConfig；缺失时返回该组类型的默认值。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.read_script_group_autofight(
+            scriptId, userId, name=name
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="配置组 AutoFight 高级设置读取成功",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"get_bettergi_script_group_autofight_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {e}",
+            data={},
+        )
+
+
+@router.post(
+    "/bettergi/script-group/autofight",
+    tags=["BetterGI"],
+    summary="保存自定义配置组的组级 AutoFight 高级设置",
+    response_model=BetterGIOneDragonSettingsOut,
+    status_code=200,
+    operation_id="save_bettergi_script_group_autofight_api",
+)
+async def save_bettergi_script_group_autofight_api(
+    req: BetterGIScriptGroupAutoFightIn = Body(...),
+) -> BetterGIOneDragonSettingsOut:
+    """把组级设置合并写回 owner 的 ScriptGroup 副本，保留项目与其他原生字段。"""
+
+    try:
+        from bettergi_adapter import api_service as bettergi_api
+
+        data = bettergi_api.save_script_group_autofight(
+            req.scriptId, req.userId, name=req.name, settings=req.settings
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=200,
+            status="success",
+            message="配置组 AutoFight 高级设置已保存",
+            data=data,
+        )
+    except Exception as e:
+        logger.opt(exception=True).warning(
+            f"save_bettergi_script_group_autofight_api失败: {type(e).__name__}: {e}"
+        )
+        return BetterGIOneDragonSettingsOut(
+            code=400
+            if isinstance(e, (ValueError, KeyError, TypeError, RuntimeError))
+            else 500,
+            status="error",
+            message=f"{type(e).__name__}: {e}",
+            data={},
         )
 
 

@@ -64,6 +64,7 @@ from .tools import (
     account_switch,
     account_switch_native,
     archive_mas_runtime_backup,
+    autofight,
     boss_claim,
     config_source,
     game_info,
@@ -1114,6 +1115,16 @@ class AutoProxyTask(AutoProxyWorker):
                     base=self.config_base,
                 )
         self._write_one_dragon_config()
+        # 共享战斗默认值：四个内置战斗组共用一份适配层默认记录。写前叶子已随
+        # _backup_one_dragon_config 快照，结束由 _restore_one_dragon_config 还原。
+        # 仅在 MAS 配置来源启用；原生来源不接管该适配层设置。
+        if self.use_mas_config and autofight.apply_shared_defaults(
+            self.script_root_path,
+            getattr(self.od_fields, "AutoFightDefaults", "{}"),
+        ):
+            logger.info(
+                f"已为账号 {self.cur_user_item.name} 应用共享 AutoFight 高级默认值"
+            )
 
         # 路径 B：执行层（战斗段 + 自定义项）在**一次** BGI 进程里按左栏队列顺序跑完，
         # 组名由 _write_one_dragon_config 切段时确定。失败不再中止任务：日常 4 项（领奖类）

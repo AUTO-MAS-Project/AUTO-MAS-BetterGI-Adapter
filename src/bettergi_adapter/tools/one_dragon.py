@@ -48,6 +48,7 @@ from bettergi_adapter.constants import (
     _BGI_BUILTIN_ONE_DRAGON_GROUPS,
     ACCOUNT_SWITCH_GROUP,
 )
+from bettergi_adapter.tools import autofight
 from bettergi_adapter.tools.one_dragon_plan import BUILTIN_COMBAT_STEP_NAMES
 from bettergi_adapter.tools.serenitea_pot import normalize_serenitea_purchase
 
@@ -2503,6 +2504,9 @@ _ALL_RUNTIME_GLOBAL_LEAVES = (
     + _GLOBAL_DOMAIN_LEAVES
     + _TRAINING_GUIDE_NATIVE_FALLBACK_LEAVES
     + _GLOBAL_STYGIAN_EXTRA_LEAVES
+    # 「战斗策略高级」共享默认：只还原实际可能写的 AutoFight/地花战斗叶子。
+    + autofight.shared_global_leaves()
+    + autofight.shared_leyline_leaves()
     # 只还原面板会改写的新树脂叶子，保留档位、可用树脂及其他原生设置。
     + tuple(
         (segment, "resinUsage", *leaf)

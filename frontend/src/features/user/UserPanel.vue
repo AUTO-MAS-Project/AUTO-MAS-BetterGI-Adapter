@@ -33,10 +33,8 @@ import SettingInput from './SettingInput.vue'
 import SettingsPicker from './SettingsPicker.vue'
 import TeamSettings from './TeamSettings.vue'
 import { useGroupSettings } from './useGroupSettings'
-import {
-  BUILTIN_GROUP_SETTING_SECTIONS,
-  type DragonSettingField,
-} from '../../shared/groupSettingsSchema'
+import type { DragonSettingField } from '../../shared/groupSettingsSchema'
+import { builtinGroupSettingSections } from '../../shared/autofightSchema'
 import { usePopupContainer } from '../../shared/popup'
 
 const pluginPopupContainer = usePopupContainer()
@@ -128,7 +126,7 @@ const settings = useGroupSettings(editor, {
   instance: () => (bound.value ? queue.groupName(bound.value) : ''),
   sections: () =>
     bound.value?.kind === 'builtin'
-      ? (BUILTIN_GROUP_SETTING_SECTIONS[bound.value.name] ?? [])
+      ? builtinGroupSettingSections(bound.value.name)
       : [],
 })
 
