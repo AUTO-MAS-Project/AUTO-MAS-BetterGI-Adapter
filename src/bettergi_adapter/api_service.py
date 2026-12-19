@@ -603,6 +603,9 @@ async def save_global_domain_settings(
     root = _bettergi_root(script_config)
     from bettergi_adapter.tools import one_dragon
 
+    # 前端下拉可能把 int 枚举发成字符串；在任何持久化前按原生 setter 语义规整，
+    # 保证 OneDragon.Plan 与 owner 副本拿到同一份规范值（Plan 不能存字符串枚举）。
+    settings = one_dragon.normalize_global_domain_settings(settings)
     if user_id:
         _bettergi_user_id(script_config, user_id)
         # 战斗4项（自动秘境）可映射字段同步到 Plan，全量设置仍写入副本

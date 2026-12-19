@@ -2391,6 +2391,45 @@ def restore_global_battle_config(
 _GLOBAL_DOMAIN_CONFIG_SEGMENT = "autoDomainConfig"
 _GLOBAL_ARTIFACT_SALVAGE_SEGMENT = "autoArtifactSalvageConfig"
 
+# ---- 自动秘境「培养计划刷取设置」：原生全局 autoDomainConfig 段 ----
+# 原生 0.68.0 的 AutoDomainConfig / AutoDomainParam 字段（camelCase）。
+# 这 7 项是 MAS 需要真正适配、可读写的设置；另有两个原生 fallback 字段不开放给右栏，
+# 只在 MAS 管理运行时临时置空（见 _TRAINING_GUIDE_NATIVE_FALLBACK_KEYS）。
+_TRAINING_GUIDE_BOOL_SETTING_KEYS: tuple[str, ...] = (
+    "trainingGuideCalculateRunsEnabled",
+    "trainingGuideRewardRecognitionEnabled",
+    "trainingGuideRewardFailureBudgetEnabled",
+    "trainingGuideLowARAdaptationEnabled",
+    "trainingGuideDiagnosticsEnabled",
+)
+_TRAINING_GUIDE_INT_SETTING_KEYS: tuple[str, ...] = (
+    "trainingGuideRunPreference",
+    "trainingGuideCraftingBonusReservePercent",
+)
+_TRAINING_GUIDE_SETTING_KEYS: frozenset[str] = frozenset(
+    (*_TRAINING_GUIDE_BOOL_SETTING_KEYS, *_TRAINING_GUIDE_INT_SETTING_KEYS)
+)
+# 与原生 AutoDomainConfig.AutoDomainConfig() 的默认值一致。
+_TRAINING_GUIDE_DEFAULT_VALUES: dict[str, Any] = {
+    "trainingGuideCalculateRunsEnabled": True,
+    "trainingGuideRunPreference": 0,
+    "trainingGuideCraftingBonusReservePercent": 7,
+    "trainingGuideRewardRecognitionEnabled": True,
+    "trainingGuideRewardFailureBudgetEnabled": False,
+    "trainingGuideLowARAdaptationEnabled": False,
+    "trainingGuideDiagnosticsEnabled": False,
+}
+_TRAINING_GUIDE_MAX_CRAFTING_BONUS_RESERVE_PERCENT = 20
+# 备选秘境 + 周日序号：适配范围明确不开放（由 MAS 多自动秘境步骤承担备选）。
+# 但原生 Param.SetDefault() 会继承 BGI 全局里的旧值，所以运行期必须清空并还原。
+_TRAINING_GUIDE_NATIVE_FALLBACK_KEYS: tuple[str, ...] = (
+    "trainingGuideFallbackDomainName",
+    "trainingGuideFallbackSundaySelectedValue",
+)
+_TRAINING_GUIDE_NATIVE_FALLBACK_LEAVES: tuple[tuple[str, str], ...] = tuple(
+    (_GLOBAL_DOMAIN_CONFIG_SEGMENT, key) for key in _TRAINING_GUIDE_NATIVE_FALLBACK_KEYS
+)
+
 # 领奖树脂设定弹窗（SpecifyResinUse 模式开关）可编辑的 4 个次数
 _GLOBAL_DOMAIN_RESIN_COUNT_KEYS = (
     "originalResinUseCount",
@@ -2406,6 +2445,7 @@ _GLOBAL_DOMAIN_SETTING_LEAVES: dict[str, frozenset[str]] = {
             *_GLOBAL_DOMAIN_RESIN_COUNT_KEYS,
             "autoArtifactSalvage",  # 分解圣遗物开关
             "rewardRecognitionEnabled",  # 启用奖励识别
+            *_TRAINING_GUIDE_SETTING_KEYS,  # 培养计划刷取设置（7 项）
         )
     ),
     _GLOBAL_ARTIFACT_SALVAGE_SEGMENT: frozenset(("maxArtifactStar",)),  # 分解最高星级
@@ -2461,6 +2501,7 @@ _GLOBAL_RESIN_SEGMENTS = (_GLOBAL_DOMAIN_CONFIG_SEGMENT, _GLOBAL_STYGIAN_SEGMENT
 _ALL_RUNTIME_GLOBAL_LEAVES = (
     _ALL_GLOBAL_LEAVES
     + _GLOBAL_DOMAIN_LEAVES
+    + _TRAINING_GUIDE_NATIVE_FALLBACK_LEAVES
     + _GLOBAL_STYGIAN_EXTRA_LEAVES
     # 只还原面板会改写的新树脂叶子，保留档位、可用树脂及其他原生设置。
     + tuple(
@@ -2479,6 +2520,8 @@ _ALL_RUNTIME_GLOBAL_LEAVES = (
 
 def _coerce_domain_leaf(segment: str, key: str, value: Any) -> Any:
     """把 config.json 读出的值规整为前端可用类型（右栏渲染用）。"""
+    if segment == _GLOBAL_DOMAIN_CONFIG_SEGMENT and key in _TRAINING_GUIDE_SETTING_KEYS:
+        return _normalize_training_guide_value(key, value)
     if value is None:
         return None
     if segment == _GLOBAL_DOMAIN_CONFIG_SEGMENT and key == "specifyResinUse":
@@ -2496,6 +2539,75 @@ def _coerce_domain_leaf(segment: str, key: str, value: Any) -> Any:
         except (TypeError, ValueError):
             return 0
     return value
+
+
+def _coerce_int_setting(value: Any) -> int | None:
+    """把前端/JSON 里的整数设置规整为 int；bool、小数、无法解析返回 None。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _coerce_bool_setting(value: Any, default: bool) -> bool:
+    """严格规整布尔设置；避免把字符串 ``"false"`` 误判为 True。"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        token = value.strip().casefold()
+        if token in ("true", "1"):
+            return True
+        if token in ("false", "0"):
+            return False
+    return default
+
+
+def _normalize_training_guide_value(key: str, value: Any) -> Any:
+    """按原生 AutoDomainConfig/Param 的 setter 语义规整培养计划设置。"""
+    if key in _TRAINING_GUIDE_BOOL_SETTING_KEYS:
+        return _coerce_bool_setting(value, bool(_TRAINING_GUIDE_DEFAULT_VALUES[key]))
+    if key == "trainingGuideRunPreference":
+        # 原生 Config/Param 的 setter：非 0/1 一律归一为 0。
+        number = _coerce_int_setting(value)
+        return number if number in (0, 1) else 0
+    if key == "trainingGuideCraftingBonusReservePercent":
+        # 原生 Config/Param：clamp 到 0～20；不可解析的输入不写坏配置，回落默认 7。
+        number = _coerce_int_setting(value)
+        if number is None:
+            return int(_TRAINING_GUIDE_DEFAULT_VALUES[key])
+        return max(0, min(_TRAINING_GUIDE_MAX_CRAFTING_BONUS_RESERVE_PERCENT, number))
+    return value
+
+
+def normalize_global_domain_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """规整右栏 globalDomain 设置，供 Plan 与 owner 副本共用同一份规范值。
+
+    旧字段维持原有存储形状；培养计划新字段显式转换类型，避免前端下拉把 int 枚举
+    发成字符串，或把 ``"false"`` 写成布尔 True。非白名单键直接丢弃。
+    """
+    out: dict[str, Any] = {}
+    for key, value in (settings or {}).items():
+        segment = _GLOBAL_DOMAIN_LEAF_SEGMENT.get(key)
+        if segment is None:
+            continue
+        if (
+            segment == _GLOBAL_DOMAIN_CONFIG_SEGMENT
+            and key in _TRAINING_GUIDE_SETTING_KEYS
+        ):
+            out[key] = _normalize_training_guide_value(key, value)
+        else:
+            out[key] = value
+    return out
 
 
 def _read_native_resin_settings(segment: dict[str, Any]) -> dict[str, Any]:
@@ -2562,6 +2674,7 @@ def read_global_domain_settings(root: Path) -> dict[str, Any]:
         "autoArtifactSalvage": False,
         "rewardRecognitionEnabled": False,
         "maxArtifactStar": "4",
+        **_TRAINING_GUIDE_DEFAULT_VALUES,
     }
     with GLOBAL_CONFIG_LOCK:
         config = read_file(_global_config_path(root))
@@ -2579,30 +2692,40 @@ def read_global_domain_settings(root: Path) -> dict[str, Any]:
     return out
 
 
-def write_global_domain_settings(root: Path, settings: dict[str, Any]) -> None:
+def write_global_domain_settings(
+    root: Path,
+    settings: dict[str, Any],
+    *,
+    neutralize_training_guide_fallback: bool = False,
+) -> bool:
     """把右栏秘境刷取配置写回 BetterGI 全局 config.json 的白名单键。
 
     只更新白名单叶子，保留同段其余字段（战斗延迟/移动等进阶项不受影响）；
     空 settings 不触写。写入值做类型规整（bool/int/str）以防前端字符串化误写。
+    ``neutralize_training_guide_fallback=True`` 时还会在本次运行把原生备选秘境
+    两个字段临时置空（由调用方先快照，运行后还原）。返回是否改写了 config.json。
     """
-    if not settings:
-        return
+    if not settings and not neutralize_training_guide_fallback:
+        return False
+    normalized = normalize_global_domain_settings(settings)
     with GLOBAL_CONFIG_LOCK:
         config = read_file(_global_config_path(root))
         if not isinstance(config, dict):
             config = {}
         changed = False
-        normalized: dict[str, Any] = {}
-        for key, value in settings.items():
-            segment = _GLOBAL_DOMAIN_LEAF_SEGMENT.get(key)
-            if segment is None:
-                continue  # 非白名单键直接忽略，避免污染 config.json
+        for key, value in normalized.items():
+            segment = _GLOBAL_DOMAIN_LEAF_SEGMENT[key]
             seg_data = config.get(segment)
             if not isinstance(seg_data, dict):
                 seg_data = {}
                 config[segment] = seg_data
             if segment == _GLOBAL_ARTIFACT_SALVAGE_SEGMENT:
                 norm = str(value) if value is not None else "4"
+            elif (
+                segment == _GLOBAL_DOMAIN_CONFIG_SEGMENT
+                and key in _TRAINING_GUIDE_SETTING_KEYS
+            ):
+                norm = _normalize_training_guide_value(key, value)
             elif (
                 segment == _GLOBAL_DOMAIN_CONFIG_SEGMENT
                 and key in _GLOBAL_DOMAIN_RESIN_COUNT_KEYS
@@ -2621,8 +2744,16 @@ def write_global_domain_settings(root: Path, settings: dict[str, Any]) -> None:
         segment = config.get(_GLOBAL_DOMAIN_CONFIG_SEGMENT)
         if isinstance(segment, dict):
             changed |= _update_native_resin_settings(segment, normalized)
+            if neutralize_training_guide_fallback:
+                for key in _TRAINING_GUIDE_NATIVE_FALLBACK_KEYS:
+                    # 原本缺失的键不用写入空串：SetDefault 对缺失键同样得到空值，
+                    # 且保持「原本缺失」由快照还原时无需清理。
+                    if key in segment and segment[key] != "":
+                        segment[key] = ""
+                        changed = True
         if changed:
             write_file(_global_config_path(root), config)
+    return changed
 
 
 def per_owner_global_domain_path(script_id: str, owner: str) -> Path:
@@ -2675,10 +2806,7 @@ def write_user_global_domain_settings(
 
     只保留白名单扁平键；运行时 ``apply_user_global_domain_settings`` 负责物化到 BGI。
     """
-    out: dict[str, Any] = {}
-    for key, value in (settings or {}).items():
-        if key in _GLOBAL_DOMAIN_LEAF_SEGMENT:
-            out[key] = value
+    out = normalize_global_domain_settings(settings)
     out_path = per_owner_global_domain_path(script_id, owner or user_id)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     write_file(out_path, out)
@@ -2690,15 +2818,20 @@ def apply_user_global_domain_settings(
 ) -> bool:
     """把某 owner 副本的秘境刷取配置物化到 BGI 全局 config.json。
 
-    仅在副本存在且非空时写入；写入前调用方应已快照（``snapshot_global_battle_config``
-    现在覆盖 domain 白名单叶子），运行结束后由 ``restore_global_battle_config`` 还原。
-    返回是否实际触写了 BGI config.json。
+    副本存在且非空时物化白名单键；无论副本是否存在，MAS 管理的运行都会把原生
+    「备选秘境 + 周日序号」临时置空，避免继承 BGI 原生旧配置导致与 MAS 的备选步骤重复。
+    写入前调用方应已快照（``snapshot_global_battle_config`` 覆盖 domain 白名单叶子和
+    两个原生 fallback 叶子），运行结束后由 ``restore_global_battle_config`` 还原。
+    返回本次是否物化了配置或清理了原生 fallback。
     """
     copy = read_file(per_owner_global_domain_path(script_id, owner or user_id))
-    if not (isinstance(copy, dict) and copy):
-        return False
-    write_global_domain_settings(root, copy)
-    return True
+    has_copy = isinstance(copy, dict) and bool(copy)
+    changed = write_global_domain_settings(
+        root,
+        copy if has_copy else {},
+        neutralize_training_guide_fallback=True,
+    )
+    return has_copy or changed
 
 
 # ---- 自动幽境危战（autoStygianOnslaughtConfig 段）读写 ----
