@@ -103,6 +103,11 @@ def _tag_remained_days(config: Any) -> dict:
     }
 
 
+def _is_empty_webhook_collection(value: Any) -> bool:
+    """判断旧版/宿主导出的空集合形状；不能只靠 dict 真值，空集合外层仍带键。"""
+    return value in (None, [], {}, {"order": [], "data": {}})
+
+
 class ShareableTaskFields(ConfigGroup):
     """一条龙任务字段中**可被 shared 账号共用**的部分。
 
@@ -253,22 +258,33 @@ class BetterGIUserConfig(UserEntry):
     @classmethod
     def _prepare_input(cls, value):
         """旧版同时保存了基类默认值和专项设置，读取专项实际使用的值。"""
-        if isinstance(value, dict) and ("Info" in value or "Notify" in value):
+        if isinstance(value, dict):
             value = dict(value)
-            if isinstance(value.get("Info"), dict) and isinstance(
-                value.get("info"), dict
+            # 公测宿主曾把旧版 Webhook 直接写进 Notify_CustomWebhooks，同时基类已声明
+            # 默认空的 custom_webhooks。只在「旧集合有实际项、新集合是空壳」时移掉空壳，
+            # 让标准 legacy 迁移接管旧项；新集合已有内容时始终优先，不能翻转别名顺序。
+            if (
+                "Notify_CustomWebhooks" in value
+                and "custom_webhooks" in value
+                and not _is_empty_webhook_collection(value["Notify_CustomWebhooks"])
+                and _is_empty_webhook_collection(value["custom_webhooks"])
             ):
-                metadata = dict(value["info"])
-                for old, current in (
-                    ("Base", "mode"),
-                    ("Mode", "mode"),
-                    ("IfQuickConfig", "if_quick_config"),
+                value.pop("custom_webhooks")
+            if "Info" in value or "Notify" in value:
+                if isinstance(value.get("Info"), dict) and isinstance(
+                    value.get("info"), dict
                 ):
-                    if old in value["Info"]:
-                        metadata.pop(current, None)
-                value["info"] = metadata
-            if "Notify" in value:
-                value.pop("notify", None)
+                    metadata = dict(value["info"])
+                    for old, current in (
+                        ("Base", "mode"),
+                        ("Mode", "mode"),
+                        ("IfQuickConfig", "if_quick_config"),
+                    ):
+                        if old in value["Info"]:
+                            metadata.pop(current, None)
+                    value["info"] = metadata
+                if "Notify" in value:
+                    value.pop("notify", None)
         return super()._prepare_input(value)
 
     class InfoFields(UserEntry.Info):

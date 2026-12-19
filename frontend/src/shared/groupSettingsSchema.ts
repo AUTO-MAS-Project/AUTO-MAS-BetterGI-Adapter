@@ -26,6 +26,8 @@ export type DragonSettingField = {
   masterKey?: string
   masterValue?: unknown
   masterInvert?: boolean
+  /** 多条件启用：全部条件满足才可编辑（同一 source 内按 key 取值；数值允许 int/字符串形态相等） */
+  enabledWhen?: { key: string; equals: unknown }[]
   /** 受控不可编辑时是否隐藏（默认禁用+灰显，true 则隐藏） */
   hideWhenDisabled?: boolean
 }
@@ -54,8 +56,8 @@ export type WeeklyFieldTableRow = {
 export type DragonSettingSection = {
   title: string
   fields: DragonSettingField[]
-  /** 每周秘境表格模式、地脉花「每周刷取」表格模式、或地脉花「每日地脉花」单日统一配置模式 */
-  kind?: 'weekly-table' | 'weekly-field-table' | 'daily-leyline'
+  /** 每周秘境表格模式、地脉花「每周刷取」表格模式、地脉花「每日地脉花」单日统一配置模式，或尘歌壶购买配置组合控件 */
+  kind?: 'weekly-table' | 'weekly-field-table' | 'daily-leyline' | 'serenitea-purchase'
   enableField?: DragonSettingField
   weeklyRows?: WeeklyDomainTableRow[]
   /** 地脉花「每周刷取」表格模式（周一~周日，列=地区/任务类型/执行） */
@@ -129,19 +131,6 @@ export const STYGIAN_BOSS_NUM_OPTIONS = [
 export const SERENITEA_TP_OPTIONS = [
   { label: '地图传送', value: '地图传送' },
   { label: '尘歌壶道具', value: '尘歌壶道具' },
-]
-
-// 尘歌壶奖励对象：BGI SecretTreasureObjectList（含购买日期首项「每天重复」）
-export const SECRET_TREASURE_OPTIONS = [
-  { label: '每天重复', value: '每天重复' },
-  { label: '布匹', value: '布匹' },
-  { label: '须臾树脂', value: '须臾树脂' },
-  { label: '大英雄的经验', value: '大英雄的经验' },
-  { label: '流浪者的经验', value: '流浪者的经验' },
-  { label: '精锻用魔矿', value: '精锻用魔矿' },
-  { label: '摩拉', value: '摩拉' },
-  { label: '祝圣精华', value: '祝圣精华' },
-  { label: '祝圣油膏', value: '祝圣油膏' },
 ]
 
 // 周一到周日（BGI JSON 里的星期键前缀与展示名）
@@ -480,6 +469,82 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
       ],
     },
     {
+      // 全局 config.json 的 autoDomainConfig.trainingGuide* 段（原生 0.68.0 的培养计划设置）。
+      // 备选秘境/周日序号不在这里：专项用 MAS 自己的后续自动秘境步骤承担，原生两项由执行层置空。
+      title: '培养计划',
+      fields: [
+        {
+          key: 'trainingGuideCalculateRunsEnabled',
+          label: '自动计算今日刷取次数',
+          type: 'bool',
+          source: 'globalDomain',
+          help: '仅在秘境选择「根据提升指南选择秘境」时进入培养自动规划；关闭后只刷提升指南中的第一个可用秘境。',
+        },
+        {
+          key: 'trainingGuideRunPreference',
+          label: '刷取偏好',
+          type: 'select',
+          source: 'globalDomain',
+          ownDefault: true,
+          options: [
+            { label: '适量刷取，依靠合成天赋收益补足材料', value: '0' },
+            { label: '充分刷取，直到满足培养计划需求', value: '1' },
+          ],
+          enabledWhen: [{ key: 'trainingGuideCalculateRunsEnabled', equals: true }],
+          help: '适量刷取会把未来合成天赋收益计入预算，预计刷取更少但可能需要补刷；充分刷取不依赖该收益，实际按 0% 预留率计算。',
+        },
+        {
+          key: 'trainingGuideCraftingBonusReservePercent',
+          label: '合成收益预留率',
+          type: 'number',
+          source: 'globalDomain',
+          min: 0,
+          max: 20,
+          step: 1,
+          enabledWhen: [
+            { key: 'trainingGuideCalculateRunsEnabled', equals: true },
+            { key: 'trainingGuideRunPreference', equals: 0 },
+          ],
+          help: '默认 7%，可设置 0%～20%。仅适量刷取时生效；数值越高越依赖未来合成天赋收益、预计刷取越少，但也更可能需要补刷。充分刷取时此项不生效并保留原值。',
+        },
+        {
+          key: 'trainingGuideRewardRecognitionEnabled',
+          label: '按领奖结果更新养成库存',
+          type: 'bool',
+          source: 'globalDomain',
+          enabledWhen: [{ key: 'trainingGuideCalculateRunsEnabled', equals: true }],
+          help: '默认开启，用于动态调整刷取次数；关闭后不更新库存，按初始预计体力刷取，实际材料可能有偏差。',
+        },
+        {
+          key: 'trainingGuideRewardFailureBudgetEnabled',
+          label: '识别失败时按固定预算继续',
+          type: 'bool',
+          source: 'globalDomain',
+          enabledWhen: [
+            { key: 'trainingGuideCalculateRunsEnabled', equals: true },
+            { key: 'trainingGuideRewardRecognitionEnabled', equals: true },
+          ],
+          help: '默认关闭，奖励识别失败即结束任务。开启后，当前材料按原预规划树脂预算继续，不再动态估算。',
+        },
+        {
+          key: 'trainingGuideLowARAdaptationEnabled',
+          label: '低冒险等阶适配',
+          type: 'bool',
+          source: 'globalDomain',
+          enabledWhen: [{ key: 'trainingGuideCalculateRunsEnabled', equals: true }],
+          help: '默认关闭，适用于秘境难度未解锁时自动选择可用难度。',
+        },
+        {
+          key: 'trainingGuideDiagnosticsEnabled',
+          label: '培养计划详细诊断',
+          type: 'bool',
+          source: 'globalDomain',
+          enabledWhen: [{ key: 'trainingGuideCalculateRunsEnabled', equals: true }],
+          help: '排查问题时开启，下次任务生效。保存 OCR 原文、匹配分数、判断过程及诊断截图至 User/Diagnostics。',
+        },
+      ],
+    },
+    {
       // 次数与树脂：specifyResinUse=false=刷取至树脂耗尽 / true=按下方指定次数（两个互斥开关 UI）
       title: '次数与树脂',
       fields: [
@@ -730,6 +795,7 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
   领取尘歌壶奖励: [
     {
       title: '尘歌壶',
+      kind: 'serenitea-purchase',
       fields: [
         {
           key: 'SereniteaPotTpType',
@@ -737,13 +803,6 @@ export const BUILTIN_GROUP_SETTING_SECTIONS: Record<string, DragonSettingSection
           type: 'select',
           options: SERENITEA_TP_OPTIONS,
           help: '地图传送=大地图直达；尘歌壶道具=使用壶道具进入。',
-        },
-        {
-          key: 'SecretTreasureObjects',
-          label: '尘歌壶奖励对象',
-          type: 'multi',
-          options: SECRET_TREASURE_OPTIONS,
-          help: '购买日期与商品（日期不影响领取好感和钱币）。',
         },
       ],
     },

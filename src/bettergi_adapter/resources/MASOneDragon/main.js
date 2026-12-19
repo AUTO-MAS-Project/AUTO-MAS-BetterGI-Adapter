@@ -11,6 +11,21 @@
 
 const COMBAT_STEPS = ["自动秘境", "自动地脉花", "自动幽境危战", "自动首领讨伐"];
 const DAILY_STEPS = ["领取邮件", "合成树脂", "领取每日奖励", "领取尘歌壶奖励"];
+// 原生 AutoDomainTask.TrainingGuideOption：秘境字段为该哨兵时进入提升指南路径。
+const TRAINING_GUIDE_DOMAIN = "根据提升指南选择秘境";
+// 原生 AutoDomainParam 的培养计划布尔设置（camelCase，与原生 Config 一致）。
+const TRAINING_GUIDE_BOOL_KEYS = [
+  "trainingGuideCalculateRunsEnabled",
+  "trainingGuideRewardRecognitionEnabled",
+  "trainingGuideRewardFailureBudgetEnabled",
+  "trainingGuideLowARAdaptationEnabled",
+  "trainingGuideDiagnosticsEnabled",
+];
+// 原生备选秘境两项不属专项功能，但必须清空继承值，避免与 MAS 自己的备选步骤重复执行。
+const TRAINING_GUIDE_FALLBACK_KEYS = [
+  "trainingGuideFallbackDomainName",
+  "trainingGuideFallbackSundaySelectedValue",
+];
 
 // 执行层步骤命名约定：同一战斗类型可配多个独立实例，名字形如 "自动秘境-副本A"
 // （基名 + "-" 后缀）。归一到基名以复用分发 / 每周逻辑。基名本身不含 "-"。
@@ -74,6 +89,15 @@ function setProp(obj, name, value) {
     masLog(
       "MAS_PROP_UNSUPPORTED: " + name + " " + ((e && (e.message || e.toString())) || String(e))
     );
+  }
+}
+
+// 读取原生属性；旧版 BGI 缺少该属性时返回 undefined，由调用方走兼容分支。
+function getProp(obj, name) {
+  try {
+    return obj[name];
+  } catch (e) {
+    return undefined;
   }
 }
 
@@ -285,6 +309,40 @@ async function dispatchCombat(step) {
       if (s.fragileResinUseCount != null) p.fragileResinUseCount = s.fragileResinUseCount;
       if (strategyName && !strategyFilePath) p.combatStrategyPath = p.setCombatStrategyPath(strategyName);
       if (Array.isArray(s.resinPriorityList)) p.setResinPriorityList(...s.resinPriorityList);
+      // 培养计划刷取设置：7 个适配键按 Plan 逐实例覆盖；用 setProp 兼容没有这些属性的旧版 BGI。
+      for (const key of TRAINING_GUIDE_BOOL_KEYS) {
+        const flag = toBool(s[key]);
+        if (flag !== null) setProp(p, key, flag);
+      }
+      if (s.trainingGuideRunPreference != null && s.trainingGuideRunPreference !== "") {
+        const pref = Number(s.trainingGuideRunPreference);
+        // 与原生 int setter 一致：非 0/1 归一为 0；后端通常已先规整。
+        if (Number.isFinite(pref)) setProp(p, "trainingGuideRunPreference", pref === 1 ? 1 : 0);
+      }
+      if (
+        s.trainingGuideCraftingBonusReservePercent != null &&
+        s.trainingGuideCraftingBonusReservePercent !== ""
+      ) {
+        const percent = Number(s.trainingGuideCraftingBonusReservePercent);
+        if (Number.isFinite(percent)) {
+          setProp(
+            p,
+            "trainingGuideCraftingBonusReservePercent",
+            Math.max(0, Math.min(20, Math.trunc(percent))),
+          );
+        }
+      }
+      // 原生备选秘境 + 周日序号：本专项不开放，强制清空 SetDefault 从全局/物化副本继承的旧值。
+      for (const key of TRAINING_GUIDE_FALLBACK_KEYS) setProp(p, key, "");
+      // 提升指南自动规划：轮数由原生培养预算决定。原生一条龙传 0→9999；
+      // 这里必须覆盖掉上面按固定树脂次数算出的 roundNum，否则会提前截断动态规划。
+      // 普通手动秘境、以及总开关关闭时的「只刷指南首个秘境」仍沿用原 roundNum。
+      if (
+        domainName === TRAINING_GUIDE_DOMAIN &&
+        getProp(p, "trainingGuideCalculateRunsEnabled") === true
+      ) {
+        setProp(p, "domainRoundNum", 9999);
+      }
       await genshin.returnMainUi();
       try {
         await dispatcher.runAutoDomainTask(p);

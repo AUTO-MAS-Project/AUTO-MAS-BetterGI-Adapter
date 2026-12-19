@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import re
+import stat
 import tempfile
 import zipfile
 from collections.abc import Awaitable, Callable
@@ -146,6 +147,21 @@ def read_version(root: Path) -> Version:
         return Version(value.split("+", 1)[0])
     except (pywintypes.error, IndexError, TypeError, ValueError) as error:
         raise ValueError("BetterGI 程序版本资源不可识别") from error
+
+
+def _reject_link(path: Path) -> None:
+    """拒绝符号链接 / Junction / 其他重解析点，避免自动更新越出安装目录。"""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    reparse = getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+    )
+    if stat.S_ISLNK(info.st_mode) or reparse:
+        raise script_install.InstallUnsafeError(
+            "安装目录包含链接或重解析点，不能自动更新"
+        )
 
 
 def read_pending_install(root: Path) -> tuple[bytes | None, Version | None]:

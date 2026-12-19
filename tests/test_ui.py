@@ -2,9 +2,13 @@
 
 import asyncio
 import json
+import os
+import re
+from email.parser import BytesParser
 from pathlib import Path
 from shutil import copy2, copytree
 from threading import Event
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from app.api import plugin_router
@@ -340,17 +344,45 @@ async def test_editor_blocks_and_scoped_routes(monkeypatch, tmp_path):
         assert user.OneDragon.Plan == '{"steps": []}'
 
 
-def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):
-    from setuptools.build_meta import build_wheel
+def _check_market_metadata(archive):
+    [path] = [p for p in archive.namelist() if p.endswith(".dist-info/METADATA")]
+    info = BytesParser().parsebytes(archive.read(path))
+    for item in info.get_all("Project-URL", []):
+        _, url = item.split(",", 1)
+        parsed = urlsplit(url.strip())
+        assert parsed.scheme in {"https", "http"} and parsed.netloc
+    body = info.get_payload(decode=True).decode("utf-8")
+    match = re.match(r"^\s*<!--\s*auto-mas:i18n\s+(.*?)\s*-->", body, re.DOTALL)
+    assert match, "wheel 缺少插件市场多语言展示声明"
+    display = json.loads(match[1])
+    for locale in ("zh_CN", "en", "ja"):
+        for field in ("display_name_i18n", "description_i18n"):
+            value = display[field].get(locale)
+            assert isinstance(value, str) and value.strip(), (field, locale)
+        tags = display["tags_i18n"].get(locale)
+        assert (
+            isinstance(tags, list)
+            and tags
+            and all(isinstance(tag, str) and tag.strip() for tag in tags)
+        ), locale
 
-    sources = tmp_path / "sources"
-    sources.mkdir()
-    for filename in ("pyproject.toml", "README.md", "LICENSE"):
-        copy2(SOURCE / filename, sources)
-    copytree(SOURCE / "src" / NAME, sources / "src" / NAME)
-    monkeypatch.chdir(sources)
-    wheel = tmp_path / build_wheel(str(tmp_path))
+
+def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        [wheel] = (SOURCE / "dist").glob("*.whl")
+        assert not PACKAGE.is_relative_to(SOURCE / "src")
+    else:
+        from setuptools.build_meta import build_wheel
+
+        sources = tmp_path / "sources"
+        sources.mkdir()
+        for filename in ("pyproject.toml", "README.md", "LICENSE"):
+            copy2(SOURCE / filename, sources)
+        copytree(SOURCE / "src" / NAME, sources / "src" / NAME)
+        monkeypatch.chdir(sources)
+        wheel = tmp_path / build_wheel(str(tmp_path))
     with ZipFile(wheel) as archive:
+        _check_market_metadata(archive)
         paths = {
             f"{NAME}/ui/manifest.json",
             f"{NAME}/ui/script.js",
@@ -360,14 +392,14 @@ def test_wheel_contains_ui_and_locales(tmp_path, monkeypatch):
             *(f"{NAME}/i18n/{locale}.json" for locale in LOCALES),
         }
         assets = {
-            path.relative_to(sources / "src").as_posix()
+            path.relative_to(PACKAGE.parent).as_posix()
             for folder in ("ui", "i18n")
-            for path in (sources / "src" / NAME / folder).rglob("*")
+            for path in (PACKAGE / folder).rglob("*")
             if path.is_file()
         }
         assert paths <= assets <= set(archive.namelist())
         for path in assets:
-            assert archive.read(path) == (sources / "src" / path).read_bytes()
+            assert archive.read(path) == (PACKAGE.parent / path).read_bytes()
 
 
 def test_panel_editor_locales_share_one_key_set():

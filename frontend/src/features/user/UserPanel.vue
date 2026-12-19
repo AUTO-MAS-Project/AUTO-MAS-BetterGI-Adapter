@@ -441,6 +441,9 @@ const pushLogModeOptions = computed(() => [
   { label: t('bettergiPushLogSummary'), value: '汇总' },
 ])
 const pushLogMode = computed(() => String(config.value.notify?.push_log_mode ?? '汇总'))
+// 与宿主 Notify._notify_visibility() 的存盘规则一致：账号通知总开关关闭时，
+// 节点详情模式仍展示当前值但不可编辑（宿主会跳过禁用字段的写入）。
+const pushLogModeEditable = computed(() => Boolean(config.value.notify?.enabled))
 
 watch(
   () => editor.values.value.OneDragon?.DailyRewardPartyName,
@@ -557,6 +560,7 @@ function updateOneDragon(fields: Record<string, Value>) {
 
 /** 采集节点详情：`notify.push_log_mode` 只接受三态字面量。 */
 function commitPushLogMode(value: unknown) {
+  if (!pushLogModeEditable.value) return
   void saveFields('notify', { push_log_mode: String(value ?? '汇总') })
 }
 
@@ -718,7 +722,7 @@ function removeRows(rows: Entry[]) {
               class="bgi-select-full"
               :value="pushLogMode"
               :options="pushLogModeOptions"
-              :disabled="disabled"
+              :disabled="disabled || !pushLogModeEditable"
               @change="commitPushLogMode"
             />
           </a-form-item>
