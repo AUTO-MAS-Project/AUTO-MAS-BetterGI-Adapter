@@ -104,7 +104,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiProjectConfigTab": "脚本配置",
   "plugins.bettergi_adapter.panel.editor.bettergiAutoFightAdvancedTab": "战斗策略高级",
   "plugins.bettergi_adapter.panel.editor.bettergiGroupProjectsTab": "配置组项目",
-  "plugins.bettergi_adapter.panel.editor.bettergiAutoFightSharedNotice": "以下字段是四个内置战斗组共享的 AutoFight 高级默认值。本页只显示当前战斗组会消费的字段；启用后由适配层在运行时临时应用到适用的原生位置，并在结束后还原。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAutoFightSharedNotice": "本页集中展示当前战斗组的高级战斗项：其中「启用共享战斗默认」及四项内置战斗组共用的 AutoFight 字段，启用后由适配层在运行时临时应用到适用的原生位置并在结束后还原；任务自身的专用项（如首领的重试、回神像、超时与地花超时）仍只作用于当前任务，按任务设置保存。",
   "plugins.bettergi_adapter.panel.editor.bettergiAutoFightGroupNotice": "以下为当前自定义配置组自己的组级 AutoFight 设置（pathingConfig）。只对组内实际触发普通自动战斗的路径或脚本生效；关闭「使用组级战斗配置」会回退全局，而不是禁止战斗。",
   "plugins.bettergi_adapter.panel.editor.bettergiProjectEmpty": "暂无方案",
   "plugins.bettergi_adapter.panel.editor.bettergiProjectGroupNotLoaded": "尚未读到配置组详情，已取消写入（避免把整组覆盖成空）",

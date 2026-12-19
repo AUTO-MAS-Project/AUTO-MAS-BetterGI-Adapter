@@ -104,7 +104,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiProjectConfigTab": "腳本配置",
   "plugins.bettergi_adapter.panel.editor.bettergiAutoFightAdvancedTab": "戰鬥策略進階",
   "plugins.bettergi_adapter.panel.editor.bettergiGroupProjectsTab": "配置組項目",
-  "plugins.bettergi_adapter.panel.editor.bettergiAutoFightSharedNotice": "以下欄位是四個內建戰鬥組共用的 AutoFight 進階預設值。本頁只顯示目前戰鬥組會消費的欄位；啟用後由適配層在執行時暫時套用到適用的原生位置，並在結束後還原。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAutoFightSharedNotice": "本頁集中顯示目前戰鬥組的高級戰鬥項目：其中「啟用共享戰鬥預設」及四個內建戰鬥組共用的 AutoFight 欄位，啟用後由適配層在執行時暫時套用到適用的原生位置並於結束後還原；任務自身的專用項（如首領的重試、回神像、逾時與地花逾時）仍只作用於目前任務，依任務設定儲存。",
   "plugins.bettergi_adapter.panel.editor.bettergiAutoFightGroupNotice": "以下為目前自訂配置組自己的組級 AutoFight 設定（pathingConfig）。只對組內實際觸發一般自動戰鬥的路徑或腳本生效；關閉「使用組級戰鬥配置」會回退全域，而不是禁止戰鬥。",
   "plugins.bettergi_adapter.panel.editor.bettergiProjectEmpty": "暫無方案",
   "plugins.bettergi_adapter.panel.editor.bettergiProjectGroupNotLoaded": "尚未讀到配置組詳情，已取消寫入（避免把整組覆蓋成空）",

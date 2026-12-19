@@ -104,7 +104,7 @@
   "plugins.bettergi_adapter.panel.editor.bettergiProjectConfigTab": "スクリプト設定",
   "plugins.bettergi_adapter.panel.editor.bettergiAutoFightAdvancedTab": "戦闘戦略（上級）",
   "plugins.bettergi_adapter.panel.editor.bettergiGroupProjectsTab": "グループプロジェクト",
-  "plugins.bettergi_adapter.panel.editor.bettergiAutoFightSharedNotice": "ここでは 4 つの組み込み戦闘グループが共有する AutoFight 上級デフォルトを設定します。現在のグループが実際に使用する項目だけを表示します。有効にすると、実行時に適用可能なネイティブ設定へ一時的に反映し、終了後に元へ戻します。",
+  "plugins.bettergi_adapter.panel.editor.bettergiAutoFightSharedNotice": "このページには現在の戦闘グループの上級戦闘項目をまとめています。「共有戦闘デフォルトを有効」と 4 つの組み込み戦闘グループで共有する AutoFight 項目は、有効にすると実行時に適用可能なネイティブ設定へ一時的に反映され、終了後に元へ戻ります。タスク固有の項目（ボスの再試行・神像へ戻る・ボスタイムアウト・地脈花タイムアウトなど）はそのタスクだけに適用され、タスク設定として保存されます。",
   "plugins.bettergi_adapter.panel.editor.bettergiAutoFightGroupNotice": "ここではこのカスタム ScriptGroup 独自のグループ単位 AutoFight 設定（pathingConfig）を設定します。グループ内のパスまたはスクリプトが通常の AutoFight を実際に呼び出した場合だけ適用されます。グループ戦闘設定を無効にするとグローバル設定へ戻りますが、戦闘自体は禁止されません。",
   "plugins.bettergi_adapter.panel.editor.bettergiProjectEmpty": "プロジェクトはありません",
   "plugins.bettergi_adapter.panel.editor.bettergiProjectGroupNotLoaded": "スクリプトグループの詳細をまだ読み込んでいないため書き込みを中止しました（グループ全体の上書きを防ぐため）",

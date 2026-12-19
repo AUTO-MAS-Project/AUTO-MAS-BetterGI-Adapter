@@ -182,6 +182,29 @@ const domainsShared = [
   sharedActionScheduler,
 ]
 
+// 以下任务自身的高级项仍走一条龙 Plan，不是四组共享 AutoFight 默认值。
+// 它们从各组原来的「刷取设置」/「每日讨伐」页移入本页，字段 key、存储和运行时映射不变。
+const bossTaskAdvanced: DragonSettingField[] = [
+  groupField('AutoBossReviveRetryCount', '角色死亡后重试次数', 'number', {
+    min: 0,
+    help: '战斗中存在角色死亡时，复活后重新讨伐当前首领。',
+  }),
+  groupField('AutoBossReturnToStatueAfterEachRound', '每轮讨伐后返回七天神像', 'bool', {
+    help: '开启后每次领奖后先回血，再重新前往首领。',
+  }),
+  groupField('AutoBossTimeout', '战斗超时（秒）', 'number', {
+    min: 1,
+    help: '单轮战斗超时秒数，超时后按失败处理（默认 240）。',
+  }),
+]
+
+const leyLineTaskAdvanced: DragonSettingField[] = [
+  groupField('LeyLineTimeout', '战斗超时(秒)', 'number', {
+    min: 0,
+    help: '单次执行最长等待时间（秒）；0 表示不限制（使用 BetterGI 默认）。',
+  }),
+]
+
 /**
  * 四个内置战斗组的「战斗策略高级」字段。
  * 未列入的字段不是遗漏，而是对该任务被原生强制覆盖、无对应模型或不消费。
@@ -200,6 +223,7 @@ export const AUTOFIGHT_BUILTIN_SECTIONS: Record<
         sharedActionScheduler,
         ...sharedGuardian,
         ...bossFinishDetect,
+        ...bossTaskAdvanced,
       ],
     },
   ],
@@ -213,17 +237,32 @@ export const AUTOFIGHT_BUILTIN_SECTIONS: Record<
         sharedActionScheduler,
         ...sharedGuardian,
         sharedSwimming,
+        ...leyLineTaskAdvanced,
       ],
     },
   ],
+}
+
+// 仅调整右栏标签页的从左到右顺序；schema 各分区仍可按原有语义维护。
+const BUILTIN_SECTION_ORDER: Record<string, string[]> = {
+  自动地脉花: ['每日地脉花', '每周地脉花', '次数与树脂'],
+  自动秘境: ['每日秘境', '每周秘境', '刷取设置', '次数与树脂', '培养计划'],
 }
 
 /** 归并内置组原有分区与高级分区；右栏与页面级草稿状态共用。 */
 export function builtinGroupSettingSections(
   group: string
 ): DragonSettingSection[] {
+  const base = BUILTIN_GROUP_SETTING_SECTIONS[group] ?? []
+  const order = BUILTIN_SECTION_ORDER[group]
+  const ordered = order
+    ? [
+        ...order.flatMap(title => base.filter(section => section.title === title)),
+        ...base.filter(section => !order.includes(section.title)),
+      ]
+    : base
   return [
-    ...(BUILTIN_GROUP_SETTING_SECTIONS[group] ?? []),
+    ...ordered,
     ...(AUTOFIGHT_BUILTIN_SECTIONS[group] ?? []),
   ]
 }
