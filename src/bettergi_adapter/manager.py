@@ -19,7 +19,7 @@ from contextlib import ExitStack, suppress
 from datetime import datetime
 
 import auto_mas_core.host.core_notify_report as _node_report
-from auto_mas_core import TaskMode, UserExpander, protocol
+from auto_mas_core import TaskMode, UserExpander
 from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_script_update import ScriptUpdateRequest, run_script_update
@@ -33,10 +33,7 @@ from auto_mas_core.host.task_run_flow import point
 from auto_mas_core.host.utils import LOG_TYPE_ERROR, get_logger, log_box
 from auto_mas_core.host.utils_common_fluxdown_cli import FluxdownCancelUnconfirmed
 
-from .AutoProxy import _BGI_REL_EXE, AutoProxyTask
-from .ScriptConfig import ScriptConfigTask, ScriptViewTask
 from .tools import archive_native_backup, program_update
-from .Update import BetterGIUpdateTask
 
 logger = get_logger("BetterGI 调度器")
 
@@ -76,7 +73,7 @@ async def prepare_program_update(script, config, *, owner=None):
             with suppress(Exception):
                 await Publisher.send(
                     id=str(script.root.uid),
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(level="warning", message=result),
                 )
         else:
@@ -121,12 +118,14 @@ class BetterGIExpander(UserExpander):
 
     def can_run_user(self, entry):
         return super().can_run_user(entry) and (
-            self.task_info.mode != TaskMode.AUTO_PROXY or entry.Info.RemainedDay != 0
+            self.task_info.mode != TaskMode.AUTO_PROXY or entry.info.remained_day != 0
         )
 
     async def prepare(self):
         root = self.script_config.Info.RootPath
         if self.task_info.mode != TaskMode.AUTO_PROXY and not self._manual_update:
+            from .AutoProxy import _BGI_REL_EXE
+
             if root is None or not (root / _BGI_REL_EXE).is_file():
                 raise ValueError("请先设置有效的 BetterGI 脚本路径")
         if root is not None:
@@ -143,9 +142,15 @@ class BetterGIExpander(UserExpander):
 
     def build_worker(self, user, config, *, device=None):
         if self._manual_update:
+            from .Update import BetterGIUpdateTask
+
             if config is None:
                 raise ValueError("更新任务需要指定账号，请刷新后重试")
             return BetterGIUpdateTask(self, user, config, device=None)
+        # 执行器的 OCR 等依赖只在实际创建任务时加载。
+        from .AutoProxy import AutoProxyTask
+        from .ScriptConfig import ScriptConfigTask, ScriptViewTask
+
         worker = {
             TaskMode.AUTO_PROXY: AutoProxyTask,
             TaskMode.SCRIPT_CONFIG: ScriptConfigTask,
@@ -154,6 +159,8 @@ class BetterGIExpander(UserExpander):
         return worker(self, user, config, device=device)
 
     async def spawn(self, child):
+        from .AutoProxy import AutoProxyTask
+
         if isinstance(child, AutoProxyTask):
             await self._prepare_script_update()
             reason = await child.check_account()
@@ -164,7 +171,7 @@ class BetterGIExpander(UserExpander):
                 )
                 await Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(level="error", message=reason),
                 )
                 return
@@ -245,7 +252,7 @@ class BetterGIExpander(UserExpander):
                 except Exception as exc:
                     await Publisher.send(
                         id=self.task_info.task_id,
-                        type=protocol.TASK_NOTICE,
+                        type="task.notice",
                         data=WSTaskNoticeData(
                             level="error", message=f"推送代理结果时出现异常: {exc}"
                         ),

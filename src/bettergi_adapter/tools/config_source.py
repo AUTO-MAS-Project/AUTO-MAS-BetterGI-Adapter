@@ -88,7 +88,7 @@ def config_base(user: Any) -> str:
     if user is None:
         return BASE_INDEPENDENT
     try:
-        raw = user.Info.Base
+        raw = user.info.mode
     except (AttributeError, KeyError, TypeError):
         return BASE_INDEPENDENT
     base = _utils_constants.normalize_base_source(raw)
@@ -216,7 +216,7 @@ async def seed_shared_from_user(script: Any, user: Any) -> bool:
             _copy_shared_dirs, account_data_dir(script, user), shared_data_dir(script)
         )
         logger.info(
-            f"已把账号 {user.Info.Name} 的配置播种为托管共享配置（副本 {copied} 个文件）"
+            f"已把账号 {user.info.name} 的配置播种为托管共享配置（副本 {copied} 个文件）"
         )
         return True
     except Exception:
@@ -253,7 +253,7 @@ async def seed_account_from_shared(script: Any, user: Any) -> int:
         )
         if copied:
             logger.info(
-                f"已把共享配置的 {copied} 个副本文件补到账号 {user.Info.Name} 的独立配置"
+                f"已把共享配置的 {copied} 个副本文件补到账号 {user.info.name} 的独立配置"
             )
         return copied
     except Exception:
@@ -307,7 +307,7 @@ async def copy_task_config(script: Any, user: Any) -> dict[str, Any]:
             overwrite=True,
         )
         logger.info(
-            f"已把共享配置复制到账号 {user.Info.Name} 的独立配置"
+            f"已把共享配置复制到账号 {user.info.name} 的独立配置"
             f"（{len(fields)} 项字段、{copied} 个副本文件）"
         )
         return {
@@ -333,7 +333,7 @@ async def copy_task_config(script: Any, user: Any) -> dict[str, Any]:
         overwrite=True,
     )
     logger.info(
-        f"已把账号 {user.Info.Name} 的任务配置复制到托管共享配置"
+        f"已把账号 {user.info.name} 的任务配置复制到托管共享配置"
         f"（{len(fields) - 1} 项字段、{copied} 个副本文件）"
     )
     return {

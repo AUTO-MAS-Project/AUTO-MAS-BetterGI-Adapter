@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { rmSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 // Vue SFC 的模板按构建进程的 NODE_ENV 选择 dev/prod 编译（Vite 的 config.isProduction 与
 // compiler-sfc 的 isNodeProd 都在模块加载时读取）。CI 未设置 NODE_ENV 时会走 dev 分支，
@@ -69,4 +69,11 @@ for (const { name, entry } of entries) {
       },
     },
   })
+  // 构建后的完整样式归属插件根节点，覆盖 Vue scoped 与公共面板样式。
+  const stylesheet = resolve(outDir, `${name}.css`)
+  const css = readFileSync(stylesheet, 'utf8')
+  writeFileSync(
+    stylesheet,
+    `@scope (.mas-plugin-root[data-plugin-id="bettergi_adapter"]) {\n${css}\n}\n`
+  )
 }

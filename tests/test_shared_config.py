@@ -18,7 +18,7 @@ from bettergi_adapter.tools import backup_archive, config_source, one_dragon
 
 
 def _user(base: str, uid: str | None = None):
-    return SimpleNamespace(uid=uid or str(uuid4()), Info=SimpleNamespace(Base=base))
+    return SimpleNamespace(uid=uid or str(uuid4()), info=SimpleNamespace(mode=base))
 
 
 async def _host(monkeypatch):
@@ -85,8 +85,8 @@ async def test_shared_account_points_at_default_owner(monkeypatch, tmp_path):
     await user.update(BetterGIUserConfig.model_validate({"Info": {"Base": "shared"}}))
     assert user.info.config_path == str(tmp_path / "data" / str(script.uid) / "Default")
     # 来源派生开关保持旧语义（shared/independent=开、native=关）
-    assert user.Info.IfQuickConfig is True
-    assert "共享配置" in user.getTags()
+    assert user.info.if_quick_config is True
+    assert any(tag["text"] == "一条龙：MAS共享配置" for tag in user.getTags())
 
 
 async def test_switch_to_shared_seeds_fields_and_files_once(monkeypatch, tmp_path):

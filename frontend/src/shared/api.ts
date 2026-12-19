@@ -62,7 +62,7 @@ export function useBetterGiAccount(panel: PluginPanelContext, report: (cause: un
 
   /** 当前配置来源（三态）；优先取服务端上下文（来源切换后立即生效）。 */
   const base = computed(() =>
-    String(context.value?.base ?? panel.values.value.Info?.Base ?? 'independent')
+    String(context.value?.base ?? panel.values.value.info?.mode ?? 'independent')
   )
   /** 是否使用托管级共享配置（任务字段写托管 `Shared` 段、副本落 `Default`）。 */
   const isShared = computed(() => base.value === 'shared')

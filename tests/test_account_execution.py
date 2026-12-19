@@ -65,7 +65,7 @@ async def test_scrub_credentials_on_process_refusal(tmp_path, monkeypatch):
         Run=SimpleNamespace(AccountSwitchMethod="BGI")
     )
     worker.cur_user_config = SimpleNamespace(
-        Info=SimpleNamespace(Id="test@example.org", Password="test-secret"),
+        info=SimpleNamespace(id="test@example.org", password="test-secret"),
         Switch=SimpleNamespace(Resource="官服", Uid=""),
     )
     worker.cur_user_item = SimpleNamespace(name="test")
@@ -174,7 +174,7 @@ async def test_bound_client_starts_without_login(method, monkeypatch):
     worker.script_config = SimpleNamespace(
         Run=SimpleNamespace(AccountSwitchMethod=method)
     )
-    worker.cur_user_config = SimpleNamespace(Info=SimpleNamespace(Id=""))
+    worker.cur_user_config = SimpleNamespace(info=SimpleNamespace(id=""))
     worker._ensure_user_game_running = AsyncMock()
     assert await worker._switch_account()
     worker._ensure_user_game_running.assert_awaited_once_with("bound-game.exe")
@@ -303,7 +303,7 @@ async def test_execution_failure_keeps_completed_daily_count_and_partial_status(
     worker = object.__new__(AutoProxyTask)
     worker.cur_user_config = SimpleNamespace(
         Data=SimpleNamespace(ProxyTimes=0, LastProxyStatus=""),
-        Info=SimpleNamespace(RemainedDay=2),
+        info=SimpleNamespace(remained_day=2),
         commit=AsyncMock(),
     )
     worker.cur_user_item = SimpleNamespace(set_state=AsyncMock())
@@ -314,7 +314,7 @@ async def test_execution_failure_keeps_completed_daily_count_and_partial_status(
     worker.cur_user_item.set_state.assert_awaited_once_with(status="部分失败")
     assert worker.cur_user_config.Data.LastProxyStatus == "失败"
     assert worker.cur_user_config.Data.ProxyTimes == 1
-    assert worker.cur_user_config.Info.RemainedDay == 1
+    assert worker.cur_user_config.info.remained_day == 1
 
 
 async def test_close_game_failure_preserves_completed_history(monkeypatch):
@@ -331,7 +331,7 @@ async def test_close_game_failure_preserves_completed_history(monkeypatch):
     )
     worker.cur_user_config = SimpleNamespace(
         Data=SimpleNamespace(ProxyTimes=0, LastProxyStatus=""),
-        Info=SimpleNamespace(RemainedDay=2),
+        info=SimpleNamespace(remained_day=2),
         commit=AsyncMock(),
     )
     worker.script_info = SimpleNamespace(name="test")

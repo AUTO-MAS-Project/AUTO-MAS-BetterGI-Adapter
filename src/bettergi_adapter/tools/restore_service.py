@@ -31,10 +31,10 @@ mas 池 = 「MAS 为该账号维护的全部配置」：owner 副本目录
 
 来源三态（``mas_base="tri_state"``）：
 
-- owner 随 ``Info.Base`` 切换：shared=托管共享 ``Default`` 目录、independent=账号目录、
+- owner 随 ``info.mode`` 切换：shared=托管共享 ``Default`` 目录、independent=账号目录、
   native=无 MAS 配置（池为空、恢复报可读错误）；
 - 归档时把当次来源写入备份（``_mas_base``），列表展示来源标签；
-- 恢复时若备份来源 ≠ 当前来源，基座先把 ``Info.Base`` 写回备份时点再执行，
+- 恢复时若备份来源 ≠ 当前来源，基座先把 ``info.mode`` 写回备份时点再执行，
   于是专项按「当前 base」解析 owner 自然落到备份来源的目录；
 - 侧车按来源拆分回填：共享字段回 ``script.Shared``、账号字段回 ``UserData``。
 
@@ -88,13 +88,13 @@ def _user_guard(ctx: _utils_config_restore.RestoreContext) -> None:
 
 
 async def _set_base(ctx: _utils_config_restore.RestoreContext, base: str) -> None:
-    """跨来源恢复前把 ``Info.Base`` 写回备份时点（tri_state 必须）。
+    """跨来源恢复前把 ``info.mode`` 写回备份时点（tri_state 必须）。
 
     写回后 ``_mas_owner`` 解析出的就是备份来源的目录；失败由基座回滚来源切换。
     """
 
     user = _user(ctx)
-    await user.update(type(user).model_validate({"Info": {"Base": base}}))
+    await user.update(type(user).model_validate({"info": {"mode": base}}))
 
 
 async def _current_base(ctx: _utils_config_restore.RestoreContext):

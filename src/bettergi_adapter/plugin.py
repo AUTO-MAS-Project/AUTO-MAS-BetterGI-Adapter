@@ -10,9 +10,8 @@ from .manager import BetterGIExpander, execution_session_prepare
 from .tools.restore_service import RESTORE_POOLS
 
 router = APIRouter()
-router.include_router(editor_router, prefix="/api/scripts", tags=["脚本管理"])
 router.include_router(
-    editor_router, prefix="/api/plugin/bettergi_adapter", include_in_schema=False
+    editor_router, prefix="/api/plugin/bettergi_adapter", tags=["脚本管理"]
 )
 router.include_router(panel_router, prefix="/api/plugin/bettergi_adapter")
 

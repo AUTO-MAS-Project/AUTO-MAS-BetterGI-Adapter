@@ -47,7 +47,7 @@ export function useDragonQueue(editor: UserActions, catalogs: Catalogs) {
   // 任务字段有效视图：shared 来源读托管 Shared，其余读本账号（见 shared/api.ts）
   const config = editor.values
 
-  const editable = computed(() => config.value.Info?.Base !== 'native')
+  const editable = computed(() => config.value.info?.mode !== 'native')
   const planRaw = computed(() => String(config.value.OneDragon?.Plan ?? ''))
   const steps = computed(() => planSteps(config.value.OneDragon?.Plan))
   const groups = computed<string[]>(() => parseList<string>(config.value.OneDragon?.Groups))

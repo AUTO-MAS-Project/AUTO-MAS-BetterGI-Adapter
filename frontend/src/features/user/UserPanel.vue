@@ -86,7 +86,7 @@ const catalogs = useCatalogs(editor)
 const queue = useDragonQueue(editor, catalogs)
 
 /** 原生来源：MAS 任务面板整体隐藏（由 BGI 原生配置接管）。 */
-const masEnabled = computed(() => config.value.Info?.Base !== 'native')
+const masEnabled = computed(() => config.value.info?.mode !== 'native')
 /** 当前是否共享配置（任务区横幅与标签用）。 */
 const shared = computed(() => account.isShared.value)
 /** 共享横幅：说明影响范围 + 使用共享配置的账号数。 */
@@ -240,7 +240,7 @@ const offBeforeLeave = panel.registerBeforeLeave?.(async ({ confirm }) => {
  */
 const selectionKey = computed(() =>
   selected.value
-    ? `${config.value.Info?.Base ?? ''}:${selected.value.uid}:${selected.value.kind}:${queue.groupName(selected.value)}`
+    ? `${config.value.info?.mode ?? ''}:${selected.value.uid}:${selected.value.kind}:${queue.groupName(selected.value)}`
     : ''
 )
 
@@ -334,7 +334,7 @@ watch(
 )
 
 /**
- * 配置来源切换的保存拦截：`ConfigSourceBlock` 直接调 `panel.saveConfig` 写 `Info.Base`。
+ * 配置来源切换的保存拦截：`ConfigSourceBlock` 直接调 `panel.saveConfig` 写 `info.mode`。
  * 切来源前先把右栏草稿按**旧来源**结算（此时服务端来源还没变），失败就取消切换；
  * 写成功后 `selectionKey` 随来源变化，watcher 会 reset 并按新来源重读——旧来源的
  * 整份快照与在途读/写结果都不会带进新来源。
@@ -347,7 +347,7 @@ const sourceGuardedPanel = new Proxy(panel, {
       phase?: Parameters<PluginPanelContext['saveConfig']>[1]
     ) => {
       const switchesSource = changes.some(
-        change => change.group === 'Info' && change.field === 'Base'
+        change => change.group === 'info' && change.field === 'mode'
       )
       if (!switchesSource) return target.saveConfig(changes, phase)
       const outcome = await settings.flushPending(true)
@@ -395,14 +395,14 @@ function confirmStrategy(value: string) {
 /** 基本信息里的账号/密码字段（BasicInfoBlock 的 extra-fields 契约）。 */
 const accountFields = computed(() => [
   {
-    field: 'Id',
+    field: 'id',
     type: 'text' as const,
     label: t('bettergiAccount'),
     hint: t('bettergiAccountHint'),
     placeholder: t('bettergiEnterAccount'),
   },
   {
-    field: 'Password',
+    field: 'password',
     type: 'password' as const,
     label: t('password'),
     hint: t('bettergiPasswordHint'),
@@ -440,7 +440,10 @@ const pushLogModeOptions = computed(() => [
   { label: t('bettergiPushLogList'), value: '逐条' },
   { label: t('bettergiPushLogSummary'), value: '汇总' },
 ])
-const pushLogMode = computed(() => String(config.value.Notify?.PushLogMode ?? '汇总'))
+const pushLogMode = computed(() => String(config.value.notify?.push_log_mode ?? '汇总'))
+// 与宿主 Notify._notify_visibility() 的存盘规则一致：账号通知总开关关闭时，
+// 节点详情模式仍展示当前值但不可编辑（宿主会跳过禁用字段的写入）。
+const pushLogModeEditable = computed(() => Boolean(config.value.notify?.enabled))
 
 watch(
   () => editor.values.value.OneDragon?.DailyRewardPartyName,
@@ -525,7 +528,7 @@ onMounted(async () => {
 // 目录快照、策略/秘境目录与一条龙配置名都需按新来源重拉。
 watch(
   [
-    () => config.value.Info?.Base,
+    () => config.value.info?.mode,
     configRevision,
     () => context.value?.rootConfigured,
   ],
@@ -555,9 +558,10 @@ function updateOneDragon(fields: Record<string, Value>) {
   void saveTask(fields)
 }
 
-/** 采集节点详情：`Notify.PushLogMode` 只接受三态字面量。 */
+/** 采集节点详情：`notify.push_log_mode` 只接受三态字面量。 */
 function commitPushLogMode(value: unknown) {
-  void saveFields('Notify', { PushLogMode: String(value ?? '汇总') })
+  if (!pushLogModeEditable.value) return
+  void saveFields('notify', { push_log_mode: String(value ?? '汇总') })
 }
 
 /** 「添加配置」按钮文案：共享 → 添加到独立；独立 → 添加到共享。 */
@@ -690,8 +694,8 @@ function removeRows(rows: Entry[]) {
         :show-actions="false"
         :quick-config-readonly="true"
         :options="configModeOptions"
-        :base-binding="{ group: 'Info', field: 'Base' }"
-        :quick-config-binding="shared ? undefined : { group: 'Info', field: 'IfQuickConfig' }"
+        :base-binding="{ group: 'info', field: 'mode' }"
+        :quick-config-binding="shared ? undefined : { group: 'info', field: 'if_quick_config' }"
       />
 
       <!-- 共享配置：任务字段与副本落在托管 Default，改动会同步到所有 shared 账号 -->
@@ -718,7 +722,7 @@ function removeRows(rows: Entry[]) {
               class="bgi-select-full"
               :value="pushLogMode"
               :options="pushLogModeOptions"
-              :disabled="disabled"
+              :disabled="disabled || !pushLogModeEditable"
               @change="commitPushLogMode"
             />
           </a-form-item>

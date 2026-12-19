@@ -31,7 +31,7 @@ from auto_mas_core.host.services_update_transport import (
     DownloadProgress,
     request_mirror_resource,
 )
-from auto_mas_core.host.utils import get_logger
+from auto_mas_core.host.utils import get_logger, update_files
 from auto_mas_core.host.utils import io as _utils_io
 from auto_mas_core.host.utils_common_process_runner import (
     create_subprocess,
@@ -49,6 +49,13 @@ IGNORED_VERSION = "2147483647.0.0"
 _INSTALLER_CLEANUP_SECONDS = 5
 InstallerProgress = Callable[[str], Awaitable[None]]
 logger = get_logger("BetterGI 更新")
+
+
+def _reject_link(path: Path) -> None:
+    if update_files.is_link_or_reparse(path):
+        raise script_install.InstallUnsafeError(
+            "安装目录包含链接或重解析点，不能自动更新"
+        )
 
 
 def assert_idle(root: Path) -> None:
