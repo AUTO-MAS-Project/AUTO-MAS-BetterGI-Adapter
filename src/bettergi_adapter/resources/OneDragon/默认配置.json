@@ -38,6 +38,7 @@
   "WeeklyDomainEnabled": false,
   "AutoBossName": "",
   "AutoBossStrategyName": "根据队伍自动选择",
+  "DefaultAdvancedStrategy": "默认高级策略",
   "AutoBossTeamName": "",
   "AutoBossSpecifyRunCount": false,
   "AutoBossRunCount": 1,

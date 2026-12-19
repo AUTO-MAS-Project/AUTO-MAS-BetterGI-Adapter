@@ -30,6 +30,10 @@ export type DragonSettingField = {
   enabledWhen?: { key: string; equals: unknown }[]
   /** 受控不可编辑时是否隐藏（默认禁用+灰显，true 则隐藏） */
   hideWhenDisabled?: boolean
+  /** 战斗策略高级中原生 CardExpander 风格的分组；未指定表示普通字段 */
+  autoFightGroup?: 'fightEnd' | 'combatVision' | 'guardian' | 'pickup'
+  /** 高级页普通字段中放在原生风格分组之后的项（如超时、游泳检测） */
+  autoFightTail?: boolean
 }
 
 /** 每周秘境周表行：默认（兜底）或某天，队伍/秘境/奖励/执行 key 与 BGI 一条龙顶层键一致；

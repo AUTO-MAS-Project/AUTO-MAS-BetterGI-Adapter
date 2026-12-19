@@ -7,7 +7,7 @@ import {
   SwapOutlined,
 } from '@ant-design/icons-vue'
 import { BasicInfoBlock, ConfigSourceBlock, NotifyBlock, ScriptHooksBlock } from '@auto-mas/blocks'
-import { FieldLabelWithHint, NoData, SectionCard } from '@auto-mas/ui'
+import { FieldLabelWithHint, SectionCard } from '@auto-mas/ui'
 import { usePanel, type PluginPanelContext } from '@auto-mas/host'
 import { useBetterGiAccount, type Boss, type Domain, type Option } from '../../shared/api'
 import {
@@ -31,6 +31,7 @@ import GroupProjects from './GroupProjects.vue'
 import GameClient from './GameClient.vue'
 import SettingInput from './SettingInput.vue'
 import SettingsPicker from './SettingsPicker.vue'
+import StrategyPickerModal from './StrategyPickerModal.vue'
 import TeamSettings from './TeamSettings.vue'
 import { useGroupSettings } from './useGroupSettings'
 import type { DragonSettingField } from '../../shared/groupSettingsSchema'
@@ -362,15 +363,21 @@ const sourceGuardedPanel = new Proxy(panel, {
 const strategyOpen = ref(false)
 const strategyField = ref<DragonSettingField>()
 
-const pageStrategyLabel = computed(() => {
+/** 原生「根据队伍自动选择」是默认策略：空值回显为首项，弹窗也高亮首项。 */
+const pageStrategyValue = computed(() => {
   const current = String(oneDragon.value.AutoBossStrategyName ?? '')
-  if (!current) return ''
+  return current || strategies.value[0]?.value || ''
+})
+
+const pageStrategyLabel = computed(() => {
+  const current = pageStrategyValue.value
+  if (!current) return strategies.value[0]?.label ?? ''
   return strategies.value.find(item => item.value === current)?.label ?? current
 })
 
 const strategyCurrent = computed(() => {
   const field = strategyField.value
-  if (!field) return String(oneDragon.value.AutoBossStrategyName ?? '')
+  if (!field) return pageStrategyValue.value
   const source = field.source ?? 'dragon'
   return String(settings.store.value[source]?.[field.key] ?? '')
 })
@@ -992,29 +999,13 @@ function removeRows(rows: Entry[]) {
       />
     </a-modal>
 
-    <!-- 策略选择：顶部字段与右栏策略共用（field 为空表示写页面字段） -->
-    <a-modal
-      :get-container="pluginPopupContainer"
+    <!-- 策略选择：顶部字段、右栏各组与队伍配置共用同一个弹窗组件。 -->
+    <StrategyPickerModal
       v-model:open="strategyOpen"
-      :title="t('bettergiBattleStrategy')"
-      :footer="null"
-      :width="560"
-      :z-index="1100"
-    >
-      <div v-if="strategies.length" class="bgi-picker-list">
-        <a-button
-          v-for="item in strategies"
-          :key="item.value"
-          type="text"
-          block
-          class="bgi-picker-item"
-          :class="{ active: strategyCurrent === item.value }"
-          @click="confirmStrategy(item.value)"
-        >
-          {{ item.label }}
-        </a-button>
-      </div>
-      <NoData v-else :description="t('bettergiPickerSelectStrategy')" />
-    </a-modal>
+      :t="t"
+      :options="strategies"
+      :current="strategyCurrent"
+      @select="confirmStrategy"
+    />
   </div>
 </template>

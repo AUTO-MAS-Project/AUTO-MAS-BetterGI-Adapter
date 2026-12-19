@@ -61,6 +61,7 @@ SHARED_TASK_FIELDS = (
     "AutoFightDefaults",
     "CustomGroups",
     "DailyRewardPartyName",
+    "DefaultAdvancedStrategy",
     "Groups",
     "IfUseCustomGroups",
     "IfUseTeams",

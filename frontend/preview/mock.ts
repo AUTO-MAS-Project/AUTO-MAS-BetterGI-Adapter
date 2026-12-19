@@ -21,7 +21,7 @@ const STRATEGIES = [
   '钟离-那维莱特-万叶-希诺宁',
   '雷电将军-班尼特-行秋-香菱',
   '胡桃-夜兰-钟离-行秋',
-].map((name, index) => ({ value: index === 0 ? '' : name, label: name }))
+].map(name => ({ value: name, label: name }))
 
 const BUILTIN_GROUPS = [
   '领取邮件',
@@ -59,17 +59,26 @@ const TEAMS = JSON.stringify([
   {
     name: '主队',
     strategy: '',
+    advancedStrategy: '预留高级策略',
     note: '日常都用这队',
     enabled: true,
     scenes: {
-      domain: [{ region: '璃月', domain: '华池岩岫' }],
-      leyline: [{ country: '蒙德', type: '启示之花' }],
+      domain: [
+        { region: '璃月', domain: '华池岩岫' },
+        { region: '璃月', domain: '无妄引咎密宫' },
+        { region: '枫丹', domain: '罪祸的终末' },
+      ],
+      leyline: [
+        { country: '蒙德', type: '启示之花' },
+        { country: '璃月', type: '藏金之花' },
+      ],
       boss: [{ region: '璃月', boss: '纯水精灵' }],
     },
   },
   {
     name: '好感队',
     strategy: '雷电将军-班尼特-行秋-香菱',
+    advancedStrategy: '',
     note: '',
     enabled: true,
     scenes: { domain: [], leyline: [], boss: [{ region: '璃月', boss: '纯水精灵' }] },
@@ -88,6 +97,75 @@ const PLAN = JSON.stringify({
     { uid: 's2', kind: 'combat', name: '自动首领', enabled: true, settings: {} },
   ],
 })
+
+const AUTOFIGHT_DEFAULTS = {
+  enabled: false,
+  enableCombatTargeting: false,
+  lockLostWaitTime: 0.5,
+  targetingDetectionInterval: 50,
+  damageNumberRecognitionMode: 2,
+  drawRecognitionResults: true,
+  swimmingEnabled: true,
+  actionSchedulerByCd: '',
+  guardianAvatar: '',
+  guardianCombatSkip: false,
+  guardianAvatarHold: false,
+  burstEnabled: false,
+  'finishDetectConfig.fastCheckEnabled': false,
+  'finishDetectConfig.fastCheckParams': '',
+  'finishDetectConfig.checkAfterSwitchAvatar': false,
+  'finishDetectConfig.checkEndDelay': '0.4;钟离,1.4;',
+  'finishDetectConfig.beforeDetectDelay': '0.4',
+  'finishDetectConfig.rotateFindEnemyEnabled': false,
+  'finishDetectConfig.rotaryFactor': 12,
+  'finishDetectConfig.isFirstCheck': false,
+  'finishDetectConfig.checkBeforeBurst': false,
+  'finishDetectConfig.skipFightEndCheckWhenEnemyVisible': false,
+  'finishDetectConfig.blockCheckBeforeBattleSeconds': 0,
+  'finishDetectConfig.paimonEndCheckEnabled': false,
+  'finishDetectConfig.paimonEndCheckDelay': 0.2,
+}
+
+const AUTOFIGHT_GROUP = {
+  autoFightEnabled: true,
+  teamMode: 'native',
+  teamName: '',
+  strategyName: '根据队伍自动选择',
+  fightFinishDetectEnabled: true,
+  actionSchedulerByCd: '',
+  onlyPickEliteDropsMode: 'Closed',
+  pickDropsAfterFightEnabled: true,
+  pickDropsAfterFightSeconds: 15,
+  battleThresholdForLoot: null,
+  kazuhaPickupEnabled: true,
+  qinDoublePickUp: false,
+  guardianAvatar: '',
+  guardianCombatSkip: false,
+  guardianAvatarHold: false,
+  burstEnabled: false,
+  kazuhaPartyName: '',
+  swimmingEnabled: true,
+  expBasedPickupEnabled: false,
+  timeout: 120,
+  enableCombatTargeting: false,
+  lockLostWaitTime: 0.5,
+  targetingDetectionInterval: 50,
+  damageNumberRecognitionMode: 2,
+  drawRecognitionResults: true,
+  'finishDetectConfig.fastCheckEnabled': false,
+  'finishDetectConfig.fastCheckParams': '',
+  'finishDetectConfig.checkAfterSwitchAvatar': false,
+  'finishDetectConfig.checkEndDelay': '0.4;钟离,1.4;',
+  'finishDetectConfig.beforeDetectDelay': '0.4',
+  'finishDetectConfig.rotateFindEnemyEnabled': false,
+  'finishDetectConfig.rotaryFactor': 12,
+  'finishDetectConfig.isFirstCheck': false,
+  'finishDetectConfig.checkBeforeBurst': false,
+  'finishDetectConfig.skipFightEndCheckWhenEnemyVisible': false,
+  'finishDetectConfig.blockCheckBeforeBattleSeconds': 0,
+  'finishDetectConfig.paimonEndCheckEnabled': false,
+  'finishDetectConfig.paimonEndCheckDelay': 0.2,
+}
 
 const TEAPOT_PURCHASE_PREVIEWS: Record<string, unknown[]> = {
   teapot: ['星期三', '须臾树脂', '祝圣精华'],
@@ -119,6 +197,7 @@ const CONFIG: Record<string, Record<string, unknown>> = {
     IfUseTeams: true,
     PartyName: '主队',
     AutoBossStrategyName: '',
+    DefaultAdvancedStrategy: '默认高级策略',
     DailyRewardPartyName: '好感队',
     UseExecutionLayer: true,
   },
@@ -148,8 +227,17 @@ export function createPanel(): PluginPanelContext {
     SEEN.push(`${method} ${path.split('?')[0]}`)
     const clean = path.split('?')[0]
     if (method === 'POST') {
-      void payload
       revision.value += 1
+      if (clean.endsWith('/bettergi/script-group/autofight')) {
+        const settings = (payload as { settings?: Record<string, unknown> } | undefined)?.settings
+        if (settings) {
+          Object.assign(AUTOFIGHT_GROUP, settings)
+          if (typeof settings.teamMode === 'string' && settings.teamMode !== 'fixed') {
+            AUTOFIGHT_GROUP.teamName = ''
+          }
+        }
+        return body(AUTOFIGHT_GROUP) as never as T
+      }
       return body({}) as never as T
     }
     if (clean.endsWith('/bettergi/strategies')) return body(STRATEGIES) as never as T
@@ -161,6 +249,10 @@ export function createPanel(): PluginPanelContext {
     if (clean.endsWith('/bettergi/domain-catalog')) return body(DOMAINS) as never as T
     if (clean.endsWith('/bettergi/one-dragon/configs')) return body([{ value: '默认配置', label: '默认配置' }]) as never as T
     if (clean.endsWith('/bettergi/one-dragon/custom-groups')) return body([]) as never as T
+    if (clean.endsWith('/bettergi/autofight/defaults'))
+      return body(AUTOFIGHT_DEFAULTS) as never as T
+    if (clean.endsWith('/bettergi/script-group/autofight'))
+      return body(AUTOFIGHT_GROUP) as never as T
     if (clean.endsWith('/bettergi/game-info'))
       return flat({ installPath: 'D:\\Genshin\\YuanShen.exe', globalPath: 'D:\\Genshin\\YuanShen.exe', channel: '官服' }) as never as T
     if (clean.endsWith('/bettergi/one-dragon/settings'))
@@ -196,6 +288,7 @@ export function createPanel(): PluginPanelContext {
         LeyLineDefaultStrategy: '',
         LeyLineDefaultCountry: '璃月',
         LeyLineDefaultType: '藏金之花',
+        LeyLineTimeout: 120,
         LeyLineMondayTeam: '主队',
         LeyLineMondayStrategy: '',
         LeyLineMondayCountry: '蒙德',
@@ -206,6 +299,13 @@ export function createPanel(): PluginPanelContext {
         LeyLineTuesdayCountry: '璃月',
         LeyLineTuesdayType: '藏金之花',
         LeyLineRunTuesday: false,
+        AutoBossName: '纯水精灵',
+        AutoBossTeamName: '主队',
+        AutoBossStrategyName: '',
+        AutoBossReviveRetryCount: 3,
+        AutoBossReturnToStatueAfterEachRound: false,
+        AutoBossRewardRecognitionEnabled: false,
+        AutoBossTimeout: 240,
       }) as never as T
     if (clean.includes('/bettergi/global-domain/settings')) return body({}) as never as T
     if (clean.includes('/bettergi/global-stygian/settings')) return body({}) as never as T

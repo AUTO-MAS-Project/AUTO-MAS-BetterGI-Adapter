@@ -78,6 +78,7 @@ _OVERLAY_KEY_GROUPS = {
     "OneDragon": (
         "Groups",
         "DailyRewardPartyName",
+        "DefaultAdvancedStrategy",
         "PartyName",
         "AutoBossStrategyName",
         "IfUseTeams",
@@ -103,6 +104,7 @@ _OVERLAY_BGI_ORDER = (
     "OneDragonConfigName",
     "Groups",
     "DailyRewardPartyName",
+    "DefaultAdvancedStrategy",
     "PartyName",
     "AutoBossStrategyName",
     "IfUseTeams",
@@ -121,6 +123,7 @@ _OVERLAY_FIELD_LABELS = {
     "OneDragonConfigName": "一条龙配置名",
     "Groups": "已启用任务",
     "DailyRewardPartyName": "领取奖励队伍",
+    "DefaultAdvancedStrategy": "默认高级策略",
     "PartyName": "战斗队伍",
     "AutoBossStrategyName": "战斗策略",
     "IfUseTeams": "使用队伍配置",

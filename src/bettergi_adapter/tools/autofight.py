@@ -485,8 +485,102 @@ def _group_autofight_view(group: dict[str, Any]) -> dict[str, Any]:
     )
     return {
         "autoFightEnabled": bool(pathing.get("autoFightEnabled", True)),
+        **_group_team_view(group),
         **_normalize_group_values(raw, strict=False),
     }
+
+
+# ---- 自定义配置组独立选队：适配层三态 + 旧组原生配置兼容 ----
+#
+# 模式保存在 owner 配置组顶层的 ``masTeamSelection``（不进原生 PathingPartyConfig，
+# 避免给 BGI 模型增加未知字段）。显式队伍本身仍写入原生 ``pathingConfig.partyName``，
+# 运行时只物化到本次生成的执行层段副本，不改 owner 持久化文件。
+GROUP_TEAM_SELECTION_KEY = "masTeamSelection"
+GROUP_TEAM_MODES = ("native", "inherit", "fixed", "keep")
+
+
+def _clean_team_name(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def group_team_selection(group: dict[str, Any]) -> dict[str, str]:
+    """读取自定义组选队设置（宽松回显）。
+
+    没有适配层元数据时是旧数据：
+    - 原生路径配置启用且 partyName 非空：显示为指定该队伍（原生路径本来就会切队）；
+    - 其余情况：``native``，不凭空改变原生默认/条件选队行为。
+    """
+
+    meta = group.get(GROUP_TEAM_SELECTION_KEY)
+    config = group.get("config") if isinstance(group.get("config"), dict) else {}
+    pathing = (
+        config.get("pathingConfig")
+        if isinstance(config.get("pathingConfig"), dict)
+        else {}
+    )
+    party = _clean_team_name(pathing.get("partyName"))
+    if isinstance(meta, dict):
+        mode = str(meta.get("mode") or "").strip().lower()
+        if mode in ("inherit", "keep", "native"):
+            return {"mode": mode, "teamName": ""}
+        if mode == "fixed" and party:
+            return {"mode": "fixed", "teamName": party}
+    if party and pathing.get("enabled", True) is not False:
+        return {"mode": "fixed", "teamName": party}
+    return {"mode": "native", "teamName": ""}
+
+
+def _group_team_view(group: dict[str, Any]) -> dict[str, str]:
+    selection = group_team_selection(group)
+    return {
+        "teamMode": selection["mode"],
+        "teamName": selection["teamName"],
+    }
+
+
+def materialize_group_team(
+    group: dict[str, Any], general_party_name: str = ""
+) -> dict[str, Any] | None:
+    """计算该自定义组本次运行时使用的原生 config（不改 owner/group 原对象）。
+
+    优先级与四项内置组的任务专用队伍同级（L2）：
+    - ``fixed``：显式选择的队伍，压过顶部通用队伍；
+    - ``inherit``：使用顶部通用战斗队伍，未设置则不切换；
+    - ``keep``：显式保持当前队伍，不切换；
+    - ``native``（旧组没有适配层模式）：config 原样保留，由 BGI 原生路径配置决定。
+
+    前三态由适配层接管队伍字段：确保原生 ``pathingConfig.enabled`` 打开并使用
+    解析后的 ``partyName``，避免 Enabled=false 时 BGI 又按地图追踪条件另选队伍。
+    """
+
+    config = group.get("config") if isinstance(group, dict) else None
+    meta = group.get(GROUP_TEAM_SELECTION_KEY) if isinstance(group, dict) else None
+    mode = str(meta.get("mode") or "").strip().lower() if isinstance(meta, dict) else ""
+    if mode == "fixed":
+        pathing = config.get("pathingConfig") if isinstance(config, dict) else None
+        party = _clean_team_name(
+            pathing.get("partyName") if isinstance(pathing, dict) else ""
+        )
+        if not party:
+            mode = "native"
+    elif mode not in ("inherit", "keep"):
+        mode = "native"
+    if mode == "native":
+        return config
+
+    result = copy.deepcopy(config) if isinstance(config, dict) else {}
+    pathing = result.setdefault("pathingConfig", {})
+    if not isinstance(pathing, dict):
+        pathing = {}
+        result["pathingConfig"] = pathing
+    pathing["enabled"] = True
+    if mode == "fixed":
+        pathing["partyName"] = party
+    elif mode == "inherit":
+        pathing["partyName"] = _clean_team_name(general_party_name)
+    else:
+        pathing["partyName"] = ""
+    return result
 
 
 def read_group_autofight(
@@ -522,8 +616,9 @@ def write_group_autofight(
 ) -> dict[str, Any]:
     """把右栏高级设置合并写回 owner 的 ScriptGroup 副本。
 
-    仅修改组级 ``pathingConfig.autoFightConfig`` 与 ``autoFightEnabled``；保留项目、
-    其他 pathing 字段、原生模板扩展键/旧键。字段值先严格校验再落盘。
+    仅修改组级 ``pathingConfig.autoFightConfig``、``autoFightEnabled`` 及独立选队
+    相关字段（模式元数据 + 原生 ``partyName``）；保留项目、其他 pathing 字段、
+    原生模板扩展键/旧键。字段值先严格校验再落盘。
     """
 
     from . import one_dragon
@@ -568,6 +663,35 @@ def write_group_autofight(
         except (TypeError, ValueError) as e:
             raise ValueError(f"{key}: {e}") from e
         _set_path(raw, tuple(key.split(".")), value)
+
+    # 独立选队选项：mode 存适配层元数据，fixed 的队伍名继续落原生 partyName。
+    if "teamMode" in settings or "teamName" in settings:
+        requested = settings.get("teamMode")
+        if requested is None:
+            mode = "fixed"
+        else:
+            if not isinstance(requested, str):
+                raise ValueError("teamMode 必须为字符串")
+            mode = requested.strip().lower()
+        if mode not in GROUP_TEAM_MODES:
+            raise ValueError("teamMode 必须为 native / inherit / fixed / keep")
+        if mode == "fixed":
+            raw_name = settings.get("teamName")
+            if not isinstance(raw_name, str):
+                raise ValueError("teamName 必须为字符串")
+            team_name = _clean_team_name(raw_name)
+            if not team_name:
+                raise ValueError("指定队伍时 teamName 不能为空")
+            pathing["partyName"] = team_name
+            pathing["enabled"] = True
+            group[GROUP_TEAM_SELECTION_KEY] = {"mode": "fixed"}
+        elif mode == "native":
+            pathing["partyName"] = ""
+            group.pop(GROUP_TEAM_SELECTION_KEY, None)
+        else:
+            pathing["partyName"] = ""
+            group[GROUP_TEAM_SELECTION_KEY] = {"mode": mode}
+
     one_dragon.write_user_script_group(
         root, script_id, user_id, name, group, owner=owner
     )

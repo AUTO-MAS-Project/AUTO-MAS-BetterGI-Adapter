@@ -3,22 +3,23 @@
  * 单独成文件是为了只被用户页入口引入——脚本页不需要这 ~0.6KB。
  */
 /* ---- 用户页：挑选项弹窗的候选列表（设置面板与页面级策略弹窗共用）---- */
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bgi-picker-list {
+.bgi-picker-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
   max-height: 420px;
+  padding: 4px;
   overflow-y: auto;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bgi-picker-columns {
+.bgi-picker-columns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   max-height: 420px;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bgi-picker-col {
+.bgi-picker-col {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -28,19 +29,38 @@
   padding: 6px;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bgi-picker-item {
+.bgi-picker-item {
+  display: flex !important;
+  align-items: center;
   justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  height: auto;
+  padding: 8px 12px !important;
+  border-radius: 6px;
+  line-height: 1.5;
   text-align: left;
+  white-space: normal;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bgi-picker-item.active {
+.bgi-picker-item:hover:not(:disabled) {
+  background: rgba(128, 128, 128, 0.08) !important;
+}
+
+.bgi-picker-item.active {
   /* 不依赖 --ant-color-primary-bg：宿主没开 cssVar 时该变量不存在，选中态会静默丢失 */
-  background: #1677ff1f;
-  color: #1677ff;
+  background: #1677ff1f !important;
+  color: #1677ff !important;
   font-weight: 600;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bgi-picker-muted {
+.bgi-picker-item-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bgi-picker-muted {
   margin-left: 6px;
   font-size: 12px;
   color: var(--ant-color-text-tertiary);

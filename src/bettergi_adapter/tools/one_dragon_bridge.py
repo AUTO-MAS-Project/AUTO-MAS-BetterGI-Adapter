@@ -35,6 +35,7 @@ from typing import Any
 from auto_mas_core.host.utils import get_logger
 from auto_mas_core.host.utils import io as _utils_io
 
+from . import autofight
 from .one_dragon import _mas_user_short_id, resolve_custom_group
 from .one_dragon_plan import resolve_base_name
 
@@ -150,6 +151,7 @@ def build_execution_segments(
     plan_steps: list[dict[str, Any]],
     custom_kinds: frozenset[str],
     default_strategy_path: str = "",
+    general_party_name: str = "",
     *,
     owner: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -166,6 +168,8 @@ def build_execution_segments(
     Returns:
         ``[{"config": <组级config|None>, "projects": [项目...]}, ...]``；
         ``config`` 为 ``None`` 表示合成段（用模板默认 config）。
+        ``general_party_name`` 是顶部通用战斗队伍，只供明确选择「跟随通用」的
+        自定义组物化选队；旧组保持原生配置不动（见 autofight.materialize_group_team）。
     """
     if not plan_steps and not any(
         str((e or {}).get("kind") or "") in custom_kinds
@@ -219,7 +223,7 @@ def build_execution_segments(
         # 依赖组级 pathingConfig（含 autoFightConfig）；录制项保留配置也无害。
         segments.append(
             {
-                "config": group.get("config"),
+                "config": autofight.materialize_group_team(group, general_party_name),
                 "projects": projects,
                 "scope": "custom",
             }

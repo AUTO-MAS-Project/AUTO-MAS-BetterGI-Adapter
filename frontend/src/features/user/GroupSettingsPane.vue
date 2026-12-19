@@ -12,6 +12,7 @@ import {
 } from '../../shared/groupSettingsSchema'
 import {
   AUTOFIGHT_ADVANCED_TITLE,
+  autoFightOptionBlocks,
   builtinGroupSettingSections,
 } from '../../shared/autofightSchema'
 import SettingInput from './SettingInput.vue'
@@ -476,7 +477,8 @@ async function refresh() {
 
       <NoData v-else-if="!sections.length" :description="t('bettergiGroupSettingsNone')" />
 
-      <a-tabs v-else v-model:activeKey="activeTab" class="bettergi-settings-tabs">
+      <!-- 六项标签在窄面板中默认 32px 间距会溢出并滚走首项，收紧间距保证顺序始终完整可见。 -->
+      <a-tabs v-else v-model:activeKey="activeTab" class="bettergi-settings-tabs" :tab-bar-gutter="8">
         <a-tab-pane v-for="section in sections" :key="section.title" :tab="t(section.title)">
           <a-alert
             v-if="section.title === AUTOFIGHT_ADVANCED_TITLE"
@@ -686,17 +688,63 @@ async function refresh() {
 
           <!-- 普通分组：字段列表 -->
           <div v-else class="bettergi-settings-fields">
-            <SettingsField
-              v-for="field in section.fields"
-              :key="field.id || field.key"
-              :editor="editor"
-              :field="field"
-              :value="fieldValue(field)"
-              :options="options(field)"
-              :disabled="disabled || locked(field)"
-              @change="write(field, $event)"
-            @pick="openPicker(field)"
-            />
+            <template v-if="section.title === AUTOFIGHT_ADVANCED_TITLE">
+              <template
+                v-for="(block, index) in autoFightOptionBlocks(section.fields)"
+                :key="block.key || `general-${index}`"
+              >
+                <div v-if="!block.key" class="bettergi-autofight-general">
+                  <SettingsField
+                    v-for="field in block.fields"
+                    :key="field.id || field.key"
+                    :editor="editor"
+                    :field="field"
+                    :value="fieldValue(field)"
+                    :options="options(field)"
+                    :disabled="disabled || locked(field)"
+                    @change="write(field, $event)"
+                    @pick="openPicker(field)"
+                  />
+                </div>
+                <details v-else class="bettergi-autofight-option-group">
+                  <summary class="bettergi-autofight-option-summary">
+                    <span class="bettergi-autofight-option-heading">
+                      <span class="bettergi-autofight-option-title">{{ t(block.title || '') }}</span>
+                      <span
+                        v-if="block.description"
+                        class="bettergi-autofight-option-description"
+                      >{{ t(block.description) }}</span>
+                    </span>
+                  </summary>
+                  <div class="bettergi-autofight-option-body">
+                    <SettingsField
+                      v-for="field in block.fields"
+                      :key="field.id || field.key"
+                      :editor="editor"
+                      :field="field"
+                      :value="fieldValue(field)"
+                      :options="options(field)"
+                      :disabled="disabled || locked(field)"
+                      @change="write(field, $event)"
+                      @pick="openPicker(field)"
+                    />
+                  </div>
+                </details>
+              </template>
+            </template>
+            <template v-else>
+              <SettingsField
+                v-for="field in section.fields"
+                :key="field.id || field.key"
+                :editor="editor"
+                :field="field"
+                :value="fieldValue(field)"
+                :options="options(field)"
+                :disabled="disabled || locked(field)"
+                @change="write(field, $event)"
+                @pick="openPicker(field)"
+              />
+            </template>
           </div>
           <div
             v-if="isBossGroup && section.title === '次数与树脂' && specifyRunCount"
@@ -893,7 +941,7 @@ async function refresh() {
   margin-bottom: 4px;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-tabs :deep(.ant-tabs-nav) {
+.bettergi-settings-tabs :deep(.ant-tabs-nav) {
   margin-bottom: 10px;
 }
 
@@ -951,18 +999,18 @@ async function refresh() {
 }
 
 /* 周表：列头由 a-table 提供，单元格里不再渲染 label，压掉表单项的下边距 */
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-form-item) {
+.bettergi-weekly-table :deep(.ant-form-item) {
   margin-bottom: 0;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-table-cell) {
+.bettergi-weekly-table :deep(.ant-table-cell) {
   padding: 6px 8px;
   vertical-align: middle;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-select),
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-input),
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-weekly-table :deep(.ant-input-number) {
+.bettergi-weekly-table :deep(.ant-select),
+.bettergi-weekly-table :deep(.ant-input),
+.bettergi-weekly-table :deep(.ant-input-number) {
   width: 100%;
 }
 
@@ -974,12 +1022,12 @@ async function refresh() {
   cursor: pointer;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-pane :deep(.bgi-picker-input) {
+.bettergi-settings-pane :deep(.bgi-picker-input) {
   cursor: pointer;
 }
 
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-pane :deep(.bgi-picker-input input),
-:where(.mas-plugin-root[data-plugin-id='bettergi_adapter']) .bettergi-settings-pane :deep(.bgi-picker-input .ant-input-suffix) {
+.bettergi-settings-pane :deep(.bgi-picker-input input),
+.bettergi-settings-pane :deep(.bgi-picker-input .ant-input-suffix) {
   cursor: pointer;
 }
 

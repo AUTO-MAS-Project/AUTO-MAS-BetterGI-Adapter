@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { Option } from '../../shared/api'
 import type { Value } from '../../shared/operations'
-import { AUTOFIGHT_GROUP_FIELDS } from '../../shared/autofightSchema'
+import {
+  AUTOFIGHT_GROUP_FIELDS,
+  autoFightOptionBlocks,
+} from '../../shared/autofightSchema'
+import type { DragonSettingField } from '../../shared/groupSettingsSchema'
 import type { UserActions } from './userActions'
 import SettingInput from './SettingInput.vue'
+import SettingsPicker from './SettingsPicker.vue'
+import StrategyPickerModal from './StrategyPickerModal.vue'
 
 /**
  * 自定义 ScriptGroup 的「战斗策略高级」页。
@@ -22,6 +29,105 @@ const emit = defineEmits<{ saved: [] }>()
 
 type Settings = Record<string, Value>
 const AUTOSAVE_MS = 500
+const optionBlocks = computed(() => autoFightOptionBlocks(AUTOFIGHT_GROUP_FIELDS))
+const strategies = ref<Option[]>([])
+const strategyOpen = ref(false)
+const teamOpen = ref(false)
+const TEAM_NATIVE = '__bettergi_team_native__'
+const TEAM_INHERIT = '__bettergi_team_inherit__'
+const TEAM_KEEP = '__bettergi_team_keep__'
+const teamField: DragonSettingField = {
+  key: 'teamSelection',
+  label: '选择战斗队伍',
+  type: 'text',
+  help: '独立选队，与四项内置组的任务专用队伍同级：指定队伍压过顶部通用队伍；跟随通用在未设置通用队伍时不切换；旧组未设置时保持原生默认行为。路径追踪项目由原生执行器在路线开始前自动切队；JS／键鼠是否消费组级队伍配置取决于项目本身。',
+}
+const configuredTeams = computed(() => {
+  const raw = props.editor.values.value.OneDragon?.Teams
+  try {
+    const list = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (!Array.isArray(list)) return []
+    return list
+      .filter(
+        item =>
+          item && typeof item.name === 'string' && item.name && item.enabled !== false
+      )
+      .map(item => ({
+        name: String(item.name),
+        strategy: String(item.strategy ?? ''),
+      }))
+  } catch {
+    return []
+  }
+})
+const strategyLabel = computed(() => {
+  const raw = String(data.value.strategyName ?? '')
+  if (!raw) return strategies.value[0]?.label ?? ''
+  return strategies.value.find(item => item.value === raw)?.label ?? raw
+})
+const strategyCurrent = computed(
+  () => String(data.value.strategyName ?? '') || strategies.value[0]?.value || ''
+)
+const teamMode = computed(() => String(data.value.teamMode ?? 'native'))
+const teamName = computed(() => String(data.value.teamName ?? ''))
+const teamLabel = computed(() => {
+  if (teamMode.value === 'fixed') return teamName.value || '指定队伍'
+  if (teamMode.value === 'inherit') return '跟随通用战斗队伍'
+  if (teamMode.value === 'keep') return '不切换（保持当前队伍）'
+  return '未设置（沿用原生默认）'
+})
+const teamCurrent = computed(() => {
+  if (teamMode.value === 'fixed') return teamName.value
+  if (teamMode.value === 'inherit') return TEAM_INHERIT
+  if (teamMode.value === 'keep') return TEAM_KEEP
+  return TEAM_NATIVE
+})
+const teamOptions = computed<Option[]>(() => [
+  { value: TEAM_NATIVE, label: '未设置（沿用原生默认）' },
+  { value: TEAM_INHERIT, label: '跟随通用战斗队伍' },
+  { value: TEAM_KEEP, label: '不切换（保持当前队伍）' },
+  ...configuredTeams.value.map(team => ({
+    value: team.name,
+    label: team.name,
+  })),
+])
+
+async function loadStrategies() {
+  try {
+    const result = await props.editor.get<{ data: Option[] }>('strategies')
+    strategies.value = result.data ?? []
+  } catch (cause) {
+    props.editor.report(cause)
+  }
+}
+
+onMounted(() => void loadStrategies())
+
+function openStrategyPicker() {
+  if (props.disabled) return
+  strategyOpen.value = true
+}
+
+function chooseStrategy(value: string) {
+  update('strategyName', value)
+  strategyOpen.value = false
+}
+
+function openTeamPicker() {
+  if (props.disabled) return
+  teamOpen.value = true
+}
+
+function chooseTeam(value: string) {
+  teamOpen.value = false
+  if (value === TEAM_INHERIT) update('teamMode', 'inherit')
+  else if (value === TEAM_KEEP) update('teamMode', 'keep')
+  else if (value === TEAM_NATIVE) update('teamMode', 'native')
+  else {
+    update('teamMode', 'fixed')
+    update('teamName', value)
+  }
+}
 
 const data = ref<Settings>({})
 const loading = ref(false)
@@ -129,17 +235,98 @@ onBeforeUnmount(() => {
     <a-spin :spinning="loading || saving" size="small">
       <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
       <div v-else-if="!loading" class="bettergi-settings-fields">
-        <SettingInput
-          v-for="field in AUTOFIGHT_GROUP_FIELDS"
-          :key="field.key"
-          :editor="editor"
-          :field="field"
-          :value="data[field.key]"
-          :options="field.options"
-          :disabled="disabled"
-          @change="update(field.key, $event)"
-        />
+        <template
+          v-for="(block, index) in optionBlocks"
+          :key="block.key || `general-${index}`"
+        >
+          <div v-if="!block.key" class="bettergi-autofight-general">
+            <template
+              v-for="field in block.fields"
+              :key="field.key"
+            >
+              <template v-if="field.key === 'strategyName'">
+                <SettingsPicker
+                  :editor="editor"
+                  :field="teamField"
+                  :value="teamLabel"
+                  :disabled="disabled"
+                  @pick="openTeamPicker"
+                  @clear="update('teamMode', 'inherit')"
+                />
+                <SettingsPicker
+                  :editor="editor"
+                  :field="field"
+                  :value="strategyLabel"
+                  :disabled="disabled"
+                  @pick="openStrategyPicker"
+                  @clear="update('strategyName', '')"
+                />
+              </template>
+              <SettingInput
+                v-else
+                :editor="editor"
+                :field="field"
+                :value="data[field.key]"
+                :options="field.options"
+                :disabled="disabled"
+                @change="update(field.key, $event)"
+              />
+            </template>
+          </div>
+          <details v-else class="bettergi-autofight-option-group">
+            <summary class="bettergi-autofight-option-summary">
+              <span class="bettergi-autofight-option-heading">
+                <span class="bettergi-autofight-option-title">{{ t(block.title || '') }}</span>
+                <span
+                  v-if="block.description"
+                  class="bettergi-autofight-option-description"
+                >{{ t(block.description) }}</span>
+              </span>
+            </summary>
+            <div class="bettergi-autofight-option-body">
+              <template
+                v-for="field in block.fields"
+                :key="field.key"
+              >
+                <SettingsPicker
+                  v-if="field.key === 'strategyName'"
+                  :editor="editor"
+                  :field="field"
+                  :value="strategyLabel"
+                  :disabled="disabled"
+                  @pick="openStrategyPicker"
+                  @clear="update('strategyName', '')"
+                />
+                <SettingInput
+                  v-else
+                  :editor="editor"
+                  :field="field"
+                  :value="data[field.key]"
+                  :options="field.options"
+                  :disabled="disabled"
+                  @change="update(field.key, $event)"
+                />
+              </template>
+            </div>
+          </details>
+        </template>
       </div>
     </a-spin>
+    <StrategyPickerModal
+      v-model:open="strategyOpen"
+      :t="t"
+      :title="t('选择战斗策略')"
+      :options="strategies"
+      :current="strategyCurrent"
+      @select="chooseStrategy"
+    />
+    <StrategyPickerModal
+      v-model:open="teamOpen"
+      :t="t"
+      :title="t('选择战斗队伍')"
+      :options="teamOptions"
+      :current="teamCurrent"
+      @select="chooseTeam"
+    />
   </div>
 </template>
