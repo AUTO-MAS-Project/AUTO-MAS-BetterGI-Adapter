@@ -53,7 +53,8 @@
 /* ---- 用户页：一条龙队列（左列表 + 右详情 2 栏） ---- */
 .bettergi-groups-layout {
   display: grid;
-  grid-template-columns: minmax(280px, 4fr) minmax(0, 6fr);
+  /* 配置组队列 : 右侧设置栏 = 1 : 2。 */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 16px;
   align-items: start;
 }
@@ -355,4 +356,88 @@
 /* ---- 用户页：战斗策略高级 ---- */
 .bettergi-autofight-notice {
   margin-bottom: 12px;
+}
+
+.bettergi-autofight-general {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 仿原生 ScriptGroupConfigView 的 CardExpander：标题/说明 + 可折叠内容。 */
+.bettergi-autofight-option-group {
+  overflow: hidden;
+  border: 1px solid var(--ant-color-border-secondary, #d9d9d9);
+  border-radius: 10px;
+  background: var(--ant-color-bg-container, #fff);
+}
+
+.bettergi-autofight-option-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  color: var(--ant-color-text);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.bettergi-autofight-option-summary::-webkit-details-marker {
+  display: none;
+}
+
+.bettergi-autofight-option-summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  margin-right: 4px;
+  border-right: 1.5px solid var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  border-bottom: 1.5px solid var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  transform: rotate(-45deg);
+  transition: transform 0.18s ease;
+}
+
+.bettergi-autofight-option-group[open] > .bettergi-autofight-option-summary::after {
+  transform: rotate(45deg);
+}
+
+.bettergi-autofight-option-summary:hover {
+  background: var(--ant-color-fill-alter, rgba(128, 128, 128, 0.04));
+}
+
+.bettergi-autofight-option-summary:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: -2px;
+}
+
+.bettergi-autofight-option-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bettergi-autofight-option-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.bettergi-autofight-option-description {
+  color: var(--ant-color-text-tertiary, rgba(0, 0, 0, 0.45));
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.bettergi-autofight-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--ant-color-border-secondary, #d9d9d9);
+  background: var(--ant-color-fill-alter, rgba(128, 128, 128, 0.025));
 }

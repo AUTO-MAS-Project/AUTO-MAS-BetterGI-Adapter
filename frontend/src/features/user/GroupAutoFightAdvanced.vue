@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Value } from '../../shared/operations'
-import { AUTOFIGHT_GROUP_FIELDS } from '../../shared/autofightSchema'
+import {
+  AUTOFIGHT_GROUP_FIELDS,
+  autoFightOptionBlocks,
+} from '../../shared/autofightSchema'
 import type { UserActions } from './userActions'
 import SettingInput from './SettingInput.vue'
 
@@ -22,6 +25,7 @@ const emit = defineEmits<{ saved: [] }>()
 
 type Settings = Record<string, Value>
 const AUTOSAVE_MS = 500
+const optionBlocks = computed(() => autoFightOptionBlocks(AUTOFIGHT_GROUP_FIELDS))
 
 const data = ref<Settings>({})
 const loading = ref(false)
@@ -129,16 +133,46 @@ onBeforeUnmount(() => {
     <a-spin :spinning="loading || saving" size="small">
       <a-alert v-if="loadError" type="error" show-icon :message="loadError" />
       <div v-else-if="!loading" class="bettergi-settings-fields">
-        <SettingInput
-          v-for="field in AUTOFIGHT_GROUP_FIELDS"
-          :key="field.key"
-          :editor="editor"
-          :field="field"
-          :value="data[field.key]"
-          :options="field.options"
-          :disabled="disabled"
-          @change="update(field.key, $event)"
-        />
+        <template
+          v-for="(block, index) in optionBlocks"
+          :key="block.key || `general-${index}`"
+        >
+          <div v-if="!block.key" class="bettergi-autofight-general">
+            <SettingInput
+              v-for="field in block.fields"
+              :key="field.key"
+              :editor="editor"
+              :field="field"
+              :value="data[field.key]"
+              :options="field.options"
+              :disabled="disabled"
+              @change="update(field.key, $event)"
+            />
+          </div>
+          <details v-else class="bettergi-autofight-option-group">
+            <summary class="bettergi-autofight-option-summary">
+              <span class="bettergi-autofight-option-heading">
+                <span class="bettergi-autofight-option-title">{{ t(block.title || '') }}</span>
+                <span
+                  v-if="block.description"
+                  class="bettergi-autofight-option-description"
+                >{{ t(block.description) }}</span>
+              </span>
+            </summary>
+            <div class="bettergi-autofight-option-body">
+              <SettingInput
+                v-for="field in block.fields"
+                :key="field.key"
+                :editor="editor"
+                :field="field"
+                :value="data[field.key]"
+                :options="field.options"
+                :disabled="disabled"
+                @change="update(field.key, $event)"
+              />
+            </div>
+          </details>
+        </template>
       </div>
     </a-spin>
   </div>

@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node scripts/locales.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs && npm run test:purchase",
+    "test": "node scripts/locales.mjs && node scripts/artifacts.mjs --no-build && node --test ../tests/one_dragon.test.mjs && npm run test:purchase && npm run test:autofight",
     "build": "node build.mjs",
     "test:purchase": "node --experimental-strip-types scripts/test-serenitea-purchase.mjs",
+    "test:autofight": "node --experimental-strip-types scripts/test-autofight-groups.mjs",
     "typecheck": "vue-tsc --noEmit",
     "check:artifacts": "node scripts/artifacts.mjs",
     "fix:artifacts": "node scripts/artifacts.mjs --fix",

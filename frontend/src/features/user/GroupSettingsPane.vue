@@ -12,6 +12,7 @@ import {
 } from '../../shared/groupSettingsSchema'
 import {
   AUTOFIGHT_ADVANCED_TITLE,
+  autoFightOptionBlocks,
   builtinGroupSettingSections,
 } from '../../shared/autofightSchema'
 import SettingInput from './SettingInput.vue'
@@ -687,17 +688,63 @@ async function refresh() {
 
           <!-- 普通分组：字段列表 -->
           <div v-else class="bettergi-settings-fields">
-            <SettingsField
-              v-for="field in section.fields"
-              :key="field.id || field.key"
-              :editor="editor"
-              :field="field"
-              :value="fieldValue(field)"
-              :options="options(field)"
-              :disabled="disabled || locked(field)"
-              @change="write(field, $event)"
-            @pick="openPicker(field)"
-            />
+            <template v-if="section.title === AUTOFIGHT_ADVANCED_TITLE">
+              <template
+                v-for="(block, index) in autoFightOptionBlocks(section.fields)"
+                :key="block.key || `general-${index}`"
+              >
+                <div v-if="!block.key" class="bettergi-autofight-general">
+                  <SettingsField
+                    v-for="field in block.fields"
+                    :key="field.id || field.key"
+                    :editor="editor"
+                    :field="field"
+                    :value="fieldValue(field)"
+                    :options="options(field)"
+                    :disabled="disabled || locked(field)"
+                    @change="write(field, $event)"
+                    @pick="openPicker(field)"
+                  />
+                </div>
+                <details v-else class="bettergi-autofight-option-group">
+                  <summary class="bettergi-autofight-option-summary">
+                    <span class="bettergi-autofight-option-heading">
+                      <span class="bettergi-autofight-option-title">{{ t(block.title || '') }}</span>
+                      <span
+                        v-if="block.description"
+                        class="bettergi-autofight-option-description"
+                      >{{ t(block.description) }}</span>
+                    </span>
+                  </summary>
+                  <div class="bettergi-autofight-option-body">
+                    <SettingsField
+                      v-for="field in block.fields"
+                      :key="field.id || field.key"
+                      :editor="editor"
+                      :field="field"
+                      :value="fieldValue(field)"
+                      :options="options(field)"
+                      :disabled="disabled || locked(field)"
+                      @change="write(field, $event)"
+                      @pick="openPicker(field)"
+                    />
+                  </div>
+                </details>
+              </template>
+            </template>
+            <template v-else>
+              <SettingsField
+                v-for="field in section.fields"
+                :key="field.id || field.key"
+                :editor="editor"
+                :field="field"
+                :value="fieldValue(field)"
+                :options="options(field)"
+                :disabled="disabled || locked(field)"
+                @change="write(field, $event)"
+                @pick="openPicker(field)"
+              />
+            </template>
           </div>
           <div
             v-if="isBossGroup && section.title === '次数与树脂' && specifyRunCount"
